@@ -1,0 +1,2457 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 릴레이 소설 게임</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .novel-font {
+      font-family: 'Noto Serif KR', Georgia, serif;
+    }
+    @keyframes pulse-border {
+      0%, 100% { border-color: rgba(245, 158, 11, 0.5); }
+      50% { border-color: rgba(245, 158, 11, 1); }
+    }
+    .active-turn-ring {
+      animation: pulse-border 2s infinite;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #d6d3d1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-stone-100 text-stone-900 min-h-screen flex flex-col selection:bg-amber-200 selection:text-stone-900">
+
+  <!-- 상단 네비게이션 헤더 -->
+  <header class="bg-white border-b border-stone-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          ✍️
+        </div>
+        <div>
+          <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-stone-900">AI 릴레이 소설 공방</h1>
+          <p class="text-xs text-stone-500 hidden sm:block">제시어를 엮어 살아남는 실시간 창작 서바이벌</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="header-turn-badge" class="hidden px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-bold border border-stone-200">
+          Turn 1
+        </span>
+        <button id="btn-quit-lobby" onclick="resetToLobby()" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 transition">
+          로비로 나가기
+        </button>
+        <button onclick="openAdminModal()" title="어드민 단어장 관리" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-stone-100 hover:bg-stone-200 text-stone-500 transition">
+          ⚙️ 어드민
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 컨테이너 -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-6 flex flex-col">
+
+    <!-- 1. 로비 화면 (WAITING) -->
+    <section id="screen-lobby" class="my-auto bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-6">
+      <div class="text-center space-y-2">
+        <span id="lobby-wordpool-badge" class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
+          서버 공식 단어장 130종 &amp; AI 페르소나 13종 탑재
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">어떤 방식으로 집필할까요?</h2>
+        <p class="text-sm text-stone-600 max-w-lg mx-auto">
+          제시된 3개의 단어 중 <strong>1개 이상</strong>을 포함해 앞 문장과 이어지도록 글을 쓰세요.<br class="hidden sm:inline">
+          고유 제시어당 <strong>+100점</strong>, 3개 모두 포함 시 <strong>+100점 보너스(총 400점)</strong>를 획득합니다!
+        </p>
+      </div>
+
+      <!-- 게임 모드 선택 (싱글 / 로컬 멀티 / 온라인 멀티) -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <button id="mode-single" onclick="selectMode('single')" class="mode-card text-left p-4 rounded-2xl border-2 border-amber-500 bg-amber-50/50 transition flex flex-col justify-between gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-2xl">🤖</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">1인 무한 모드</span>
+          </div>
+          <div>
+            <h3 class="font-bold text-stone-900 text-sm sm:text-base">싱글플레이 (vs AI)</h3>
+            <p class="text-xs text-stone-600 mt-1 leading-relaxed">
+              13가지 페르소나를 가진 AI 작가와 1대1로 번갈아 문장을 이어갑니다.
+            </p>
+          </div>
+        </button>
+
+        <button id="mode-local" onclick="selectMode('local')" class="mode-card text-left p-4 rounded-2xl border-2 border-stone-200 hover:border-stone-300 bg-white transition flex flex-col justify-between gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-2xl">📱</span>
+            <span class="px-2 py-0.5 rounded-full bg-stone-200 text-stone-700 text-[10px] font-bold">한 기기 교대</span>
+          </div>
+          <div>
+            <h3 class="font-bold text-stone-900 text-sm sm:text-base">로컬 패스 &amp; 플레이</h3>
+            <p class="text-xs text-stone-600 mt-1 leading-relaxed">
+              한 화면을 2~4명이 번갈아 보며 최후의 1인이 남을 때까지 겨룹니다.
+            </p>
+          </div>
+        </button>
+
+        <button id="mode-online" onclick="selectMode('online')" class="mode-card text-left p-4 rounded-2xl border-2 border-stone-200 hover:border-stone-300 bg-white transition flex flex-col justify-between gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-2xl">🌐</span>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">실시간 방 접속</span>
+          </div>
+          <div>
+            <h3 class="font-bold text-stone-900 text-sm sm:text-base">온라인 멀티플레이</h3>
+            <p class="text-xs text-stone-600 mt-1 leading-relaxed">
+              방을 만들거나 입장해 실시간으로 친구들과 서바이벌을 펼칩니다.
+            </p>
+          </div>
+        </button>
+      </div>
+
+      <!-- 공통 설정 영역: 내 닉네임 -->
+      <div class="bg-stone-50 rounded-2xl p-4 sm:p-5 border border-stone-200 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1.5">내 작가 필명 (닉네임)</label>
+          <input type="text" id="my-nickname-input" value="작가1" maxlength="12" placeholder="닉네임 입력" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+        </div>
+
+        <!-- 싱글/로컬 전용 설정 패널 -->
+        <div id="offline-setup-panel" class="space-y-4 pt-2 border-t border-stone-200">
+          <div id="local-players-setup" class="hidden space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-bold text-stone-700">로컬 참가 인원 수</label>
+              <select id="player-count" onchange="renderPlayerInputs()" class="px-3 py-1.5 rounded-xl border border-stone-300 text-sm font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <option value="2">2명</option>
+                <option value="3">3명</option>
+                <option value="4">4명</option>
+              </select>
+            </div>
+            <div id="player-names-container" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+          </div>
+
+          <!-- 제한시간 자유 설정 -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-bold text-stone-700">턴당 제한시간 설정</label>
+              <span id="time-limit-badge" class="text-xs font-extrabold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">60초</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="setTimePreset(30)" class="time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition" data-sec="30">30초</button>
+              <button type="button" onclick="setTimePreset(45)" class="time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition" data-sec="45">45초</button>
+              <button type="button" onclick="setTimePreset(60)" class="time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border-amber-500 bg-amber-500 text-white transition" data-sec="60">60초</button>
+              <button type="button" onclick="setTimePreset(90)" class="time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition" data-sec="90">90초</button>
+              <button type="button" onclick="setTimePreset(0)" class="time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition" data-sec="0">무제한</button>
+              <div class="flex items-center gap-1.5 ml-auto">
+                <input type="number" id="custom-time-input" min="10" max="300" value="60" oninput="handleCustomTimeInput(this.value)" class="w-20 px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-bold text-center bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="직접입력">
+                <span class="text-xs text-stone-500 font-semibold">초</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 온라인 멀티 전용 패널 (방 목록 / 방 만들기) -->
+        <div id="online-setup-panel" class="hidden space-y-4 pt-2 border-t border-stone-200">
+          <div class="flex gap-2">
+            <button id="tab-room-list" onclick="toggleOnlineSubTab('list')" class="flex-1 py-2 rounded-xl text-xs font-bold bg-stone-900 text-white transition">
+              📋 공개 방 목록 (<span id="room-count-badge">0</span>)
+            </button>
+            <button id="tab-room-create" onclick="toggleOnlineSubTab('create')" class="flex-1 py-2 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition">
+              ➕ 새 방 만들기
+            </button>
+          </div>
+
+          <!-- 서브탭 1: 방 목록 -->
+          <div id="online-sub-list" class="space-y-2.5">
+            <div id="online-rooms-container" class="max-h-56 overflow-y-auto custom-scrollbar space-y-2">
+              <div class="text-center py-6 text-xs text-stone-400">방 목록을 불러오는 중입니다...</div>
+            </div>
+          </div>
+
+          <!-- 서브탭 2: 방 만들기 폼 -->
+          <div id="online-sub-create" class="hidden space-y-3 bg-white p-4 rounded-2xl border border-stone-200">
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">방 제목</label>
+              <input type="text" id="create-room-name" maxlength="24" placeholder="예: 새벽 감성 릴레이 소설방" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">비밀번호 (선택)</label>
+                <input type="password" id="create-room-password" maxlength="12" placeholder="비워두면 공개방" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">턴 제한시간</label>
+                <select id="create-room-timelimit" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                  <option value="30">30초</option>
+                  <option value="45">45초</option>
+                  <option value="60" selected>60초</option>
+                  <option value="90">90초</option>
+                  <option value="0">무제한</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center justify-between p-3 rounded-xl bg-purple-50/70 border border-purple-200 cursor-pointer">
+              <div>
+                <span class="text-xs font-bold text-purple-950 block">🤖 AI 작가도 릴레이에 합류시키기</span>
+                <span class="text-[11px] text-purple-700">플레이어 한 바퀴마다 랜덤 페르소나 AI가 한 문장씩 끼어듭니다.</span>
+              </div>
+              <input type="checkbox" id="create-room-ai" checked class="w-4 h-4 accent-purple-600 rounded">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 메인 액션 버튼 -->
+      <button id="btn-lobby-action" onclick="handleLobbyMainAction()" class="w-full py-4 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-[0.99] text-white font-extrabold text-base shadow-md shadow-amber-600/20 transition">
+        집필 시작하기 (AI 첫 문장 생성)
+      </button>
+    </section>
+
+    <!-- 1.5 온라인 대기실 화면 (ONLINE_WAITING) -->
+    <section id="screen-online-waiting" class="hidden my-auto bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-6">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="wait-room-lock" class="hidden text-sm">🔒</span>
+            <h2 id="wait-room-title" class="text-xl sm:text-2xl font-extrabold text-stone-900">방 제목</h2>
+          </div>
+          <p class="text-xs text-stone-500 mt-1">
+            제한시간: <strong id="wait-room-time" class="text-stone-700">60초</strong> · 
+            제시어: <strong class="text-stone-700">서버 공식 단어장 고정</strong>
+          </p>
+        </div>
+        <button onclick="leaveOnlineRoom()" class="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition">
+          방 나가기
+        </button>
+      </div>
+
+      <!-- 방 설정 & 내 상태 컨트롤 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- 관전 ON/OFF 토글 -->
+        <div class="p-4 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold text-stone-900 block">👀 관전 모드</span>
+            <span id="spectator-status-desc" class="text-[11px] text-stone-500">현재 작가로 집필에 참여합니다.</span>
+          </div>
+          <button id="btn-toggle-spectator" onclick="toggleMySpectator()" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-stone-200 text-stone-700 transition">
+            관전 OFF
+          </button>
+        </div>
+
+        <!-- AI 합류 여부 (방장만 조작 가능) -->
+        <div class="p-4 rounded-2xl bg-purple-50/60 border border-purple-200 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold text-purple-950 block">🤖 AI 작가 합류</span>
+            <span class="text-[11px] text-purple-700">방장만 변경할 수 있습니다.</span>
+          </div>
+          <button id="btn-toggle-room-ai" onclick="toggleRoomIncludeAI()" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-purple-600 text-white transition">
+            AI ON
+          </button>
+        </div>
+      </div>
+
+      <!-- 참가자 및 관전자 목록 -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">참가자 목록</h3>
+          <span id="wait-participant-summary" class="text-xs font-bold text-stone-700">작가 1명 / 관전 0명</span>
+        </div>
+        <div id="wait-members-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- 방장 전용 시작 버튼 / 일반 참가자 대기 안내 -->
+      <div id="wait-host-controls" class="hidden">
+        <button onclick="startOnlineGame()" class="w-full py-4 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-base shadow-md transition">
+          👑 방장 권한으로 게임 시작하기
+        </button>
+      </div>
+      <div id="wait-guest-notice" class="hidden text-center py-3.5 px-4 rounded-2xl bg-stone-100 text-stone-600 text-xs font-semibold">
+        방장이 게임을 시작할 때까지 기다리고 있습니다... (방장이 퇴장하면 다음 입장자가 자동으로 방장이 됩니다)
+      </div>
+    </section>
+
+    <!-- 2. 게임 진행 화면 -->
+    <section id="screen-game" class="hidden flex-1 flex flex-col gap-4">
+
+      <!-- 상단 상태 바: 턴 정보 & 타이머 -->
+      <div class="bg-white rounded-2xl p-4 border border-stone-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div id="turn-avatar" class="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-lg">
+            ✍️
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span id="current-turn-name" class="font-extrabold text-sm sm:text-base text-stone-900">플레이어 턴</span>
+              <span id="current-persona-badge" class="hidden px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[11px] font-bold">
+                페르소나
+              </span>
+            </div>
+            <p id="turn-sub-info" class="text-xs text-stone-500">제시어 1개 이상 포함 (+100점/개, 3개 모두 포함 시 400점!)</p>
+          </div>
+        </div>
+
+        <!-- 타이머 표시부 -->
+        <div class="flex items-center gap-3 ml-auto">
+          <div class="text-right">
+            <span id="timer-status-label" class="block text-[11px] font-bold text-stone-400 uppercase tracking-wider">남은 시간</span>
+            <span id="timer-display" class="text-2xl font-black tabular-nums text-stone-900">60.0s</span>
+          </div>
+          <div id="timer-circle-indicator" class="w-3 h-3 rounded-full bg-emerald-500"></div>
+        </div>
+      </div>
+
+      <!-- 생존자 및 실시간 점수 현황 바 -->
+      <div id="survival-bar" class="bg-stone-200/70 rounded-xl px-4 py-2 flex items-center justify-between text-xs">
+        <span class="font-bold text-stone-600">참가자 &amp; 점수:</span>
+        <div id="survival-list" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- 제시어 3개 카드 (최근 10턴 중복 제외) -->
+      <div class="bg-amber-50 border border-amber-200/80 rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+            <span>🎯 이번 턴 제시어</span>
+            <span id="live-score-preview" class="font-bold text-amber-700">(예상 획득: 0점)</span>
+          </span>
+          <span id="word-cooldown-info" class="text-[11px] text-amber-700/80 font-medium">최근 10턴 단어 제외됨</span>
+        </div>
+        <div id="target-words-container" class="grid grid-cols-3 gap-2.5"></div>
+      </div>
+
+      <!-- 소설 원고 피드 (스크롤 영역) -->
+      <div class="flex-1 bg-white rounded-3xl border border-stone-200 shadow-sm p-4 sm:p-6 flex flex-col min-h-[260px] max-h-[420px]">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
+          <span class="text-xs font-bold text-stone-400 uppercase tracking-wider">📖 집필 중인 원고</span>
+          <span id="sentence-count" class="text-xs font-semibold text-stone-500">총 0문장</span>
+        </div>
+        <div id="story-feed" class="flex-1 overflow-y-auto custom-scrollbar space-y-3 pr-1 novel-font text-sm sm:text-base leading-relaxed"></div>
+      </div>
+
+      <!-- 플레이어 입력창 영역 -->
+      <div id="input-area-wrapper" class="bg-white rounded-2xl border-2 border-stone-200 p-3 sm:p-4 shadow-sm transition">
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            id="sentence-input"
+            autocomplete="off"
+            placeholder="앞 내용과 자연스럽게 이어지도록 문장을 작성하고 Enter를 누르세요..."
+            class="flex-1 px-4 py-3 rounded-xl bg-stone-50 border border-stone-200 text-sm sm:text-base focus:outline-none focus:bg-white focus:border-amber-500 transition"
+          />
+          <button
+            id="btn-submit-sentence"
+            onclick="handlePlayerSubmit()"
+            class="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white font-bold text-sm transition shrink-0"
+          >
+            제출 (Enter)
+          </button>
+        </div>
+        <div class="flex items-center justify-between mt-2 px-1">
+          <span id="input-hint-text" class="text-[11px] text-stone-500">최소 7자 이상 완성된 문장 · 고유 제시어당 100점 (3개 모두 사용 시 400점!)</span>
+          <span id="char-count" class="text-[11px] font-semibold text-stone-400">0자</span>
+        </div>
+      </div>
+
+      <!-- AI 편집자 검토 / AI 작성 중 오버레이 -->
+      <div id="status-overlay" class="hidden fixed inset-0 bg-stone-900/40 backdrop-blur-[2px] z-40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-xl border border-stone-100 space-y-4">
+          <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl mx-auto animate-bounce">
+            🧐
+          </div>
+          <div class="space-y-1">
+            <h3 id="overlay-title" class="font-extrabold text-lg text-stone-900">AI 편집자가 원고를 검토 중입니다...</h3>
+            <p id="overlay-subtitle" class="text-xs text-stone-500">타이머가 일시 정지되었습니다. 개연성과 제시어를 확인하고 있습니다.</p>
+          </div>
+          <div class="w-full bg-stone-100 h-1.5 rounded-full overflow-hidden">
+            <div class="bg-amber-600 h-full w-2/3 rounded-full animate-pulse"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 탈락 알림 모달 -->
+      <div id="elimination-modal" class="hidden fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-red-100 space-y-4">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center text-xl font-bold shrink-0">
+              💥
+            </div>
+            <div>
+              <span class="text-xs font-extrabold text-red-600 uppercase tracking-wider">원고 반려 · 탈락</span>
+              <h3 id="elim-player-name" class="text-lg font-extrabold text-stone-900">플레이어 탈락!</h3>
+            </div>
+          </div>
+          <div class="bg-red-50/80 border border-red-200/80 rounded-2xl p-4 space-y-1.5">
+            <span class="text-[11px] font-bold text-red-800">AI 편집자의 심사평:</span>
+            <p id="elim-reason-text" class="text-sm text-stone-800 font-medium leading-relaxed"></p>
+          </div>
+          <div id="elim-submitted-box" class="hidden bg-stone-50 rounded-xl p-3 border border-stone-200">
+            <span class="text-[10px] font-bold text-stone-400 block mb-0.5">제출했던 문장:</span>
+            <p id="elim-submitted-sentence" class="text-xs text-stone-600 italic"></p>
+          </div>
+          <button id="btn-elim-next" onclick="proceedAfterElimination()" class="w-full py-3.5 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-sm transition">
+            다음으로 진행
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 3. 게임 종료 및 소설 출간 화면 (GAME_OVER) -->
+    <section id="screen-gameover" class="hidden my-auto bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-6">
+      <div class="text-center space-y-2 border-b border-stone-100 pb-5">
+        <span class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+          🎉 릴레이 소설 탈고 완료
+        </span>
+        <h2 id="novel-title" class="text-2xl sm:text-3xl font-extrabold text-stone-900 novel-font tracking-tight">
+          제목 생성 중...
+        </h2>
+        <p id="novel-meta-stats" class="text-xs text-stone-500">총 0문장 · 생존자 결과</p>
+      </div>
+
+      <!-- 최종 순위표 -->
+      <div class="bg-stone-50 rounded-2xl p-4 sm:p-5 border border-stone-200 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-stone-800">🏆 최종 점수 순위표</span>
+          <span class="text-[11px] text-stone-500 font-medium">고유 제시어 +100점 / 올클리어 +400점</span>
+        </div>
+        <div id="final-ranking-list" class="space-y-2"></div>
+      </div>
+
+      <!-- AI 줄거리 요약 카드 -->
+      <div class="bg-amber-50/70 rounded-2xl p-5 border border-amber-200/80 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-amber-900">✨ AI 편집장의 작품 요약</span>
+          <button onclick="copyContent('summary')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition">
+            요약 복사
+          </button>
+        </div>
+        <p id="novel-summary" class="text-sm text-stone-800 leading-relaxed">
+          AI가 소설의 전체 줄거리를 요약하고 있습니다...
+        </p>
+      </div>
+
+      <!-- 소설 전문 영역 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-stone-700">📜 릴레이 소설 전문</span>
+          <button onclick="copyContent('full')" class="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition">
+            제목 + 요약 + 전문 전체 복사
+          </button>
+        </div>
+        <div id="novel-full-text" class="bg-stone-50 rounded-2xl p-5 border border-stone-200 max-h-64 overflow-y-auto custom-scrollbar novel-font text-sm sm:text-base text-stone-800 leading-loose space-y-2"></div>
+      </div>
+
+      <div id="copy-toast" class="hidden text-center text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 py-2 rounded-xl">
+        클립보드에 복사되었습니다!
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="btn-gameover-retry" onclick="handleGameOverRetry()" class="flex-1 py-3.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm transition">
+          다시 집필하기
+        </button>
+        <button onclick="resetToLobby()" class="flex-1 py-3.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-sm transition">
+          로비로 돌아가기
+        </button>
+      </div>
+    </section>
+
+    <!-- 비밀번호 입력 모달 (온라인 비밀방 입장용) -->
+    <div id="password-modal" class="hidden fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-stone-200 space-y-4">
+        <h3 class="text-lg font-extrabold text-stone-900">🔒 비밀방 입장</h3>
+        <p id="pw-modal-room-name" class="text-xs text-stone-500">비밀번호를 입력해주세요.</p>
+        <input type="password" id="pw-modal-input" placeholder="방 비밀번호 입력" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+        <p id="pw-modal-error" class="hidden text-xs font-bold text-red-600">비밀번호가 일치하지 않습니다.</p>
+        <div class="flex gap-2">
+          <button onclick="closePasswordModal()" class="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold">취소</button>
+          <button onclick="confirmRoomPassword()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">입장하기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 어드민 전용 엑셀 단어장 관리 모달 -->
+    <div id="admin-modal" class="hidden fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-stone-200 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg font-extrabold text-stone-900">⚙️ 어드민 공식 단어장 관리</h3>
+          <button onclick="closeAdminModal()" class="text-stone-400 hover:text-stone-700 font-bold text-sm">✕</button>
+        </div>
+        <p class="text-xs text-stone-500">일반 플레이어는 단어장을 수정할 수 없습니다. 어드민 인증 후 로컬 엑셀 파일(.xlsx/.csv)을 업로드하면 모든 게임방에 즉시 반영됩니다.</p>
+
+        <div id="admin-auth-box" class="space-y-2.5">
+          <label class="block text-xs font-bold text-stone-700">어드민 비밀번호</label>
+          <div class="flex gap-2">
+            <input type="password" id="admin-pw-input" placeholder="비밀번호 입력" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <button onclick="verifyAdminPassword()" class="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold">인증</button>
+          </div>
+          <p id="admin-auth-error" class="hidden text-xs font-bold text-red-600">어드민 비밀번호가 올바르지 않습니다.</p>
+        </div>
+
+        <div id="admin-upload-box" class="hidden space-y-3 pt-2 border-t border-stone-100">
+          <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+            <span id="admin-current-pool-info" class="text-xs font-extrabold text-amber-900 block">현재 적용 중: 130개 단어</span>
+            <input type="file" id="admin-excel-file" accept=".xlsx,.xls,.csv" onchange="handleAdminExcelUpload(event)" class="block w-full text-xs text-stone-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-600 file:text-white hover:file:bg-amber-700 cursor-pointer" />
+            <p class="text-[11px] text-amber-800/80">엑셀 첫 번째 시트의 'word' 열(필수)과 'persona' 열(선택)을 자동으로 불러와 서버에 저장합니다.</p>
+          </div>
+          <p id="admin-upload-status" class="hidden text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200"></p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. 서버 고정 공식 제시어 풀 & AI 작가 페르소나 데이터 (어드민 엑셀 업로드로 갱신 가능)
+    // =========================================================================
+    let SERVER_WORD_POOL = [
+      "사람", "진짜", "가짜", "정말", "무언가", "하늘", "땅", "번개", "비", "구름",
+      "태양", "빛", "어둠", "사과", "바나나", "수박", "멜론", "레몬", "빵", "바게트",
+      "고양이", "강아지", "호랑이", "독수리", "거북이", "문어", "상어", "펭귄", "기린", "코끼리",
+      "사랑", "이별", "질투", "분노", "공포", "희망", "절망", "비밀", "거짓말", "약속",
+      "기억", "망각", "시간", "우주", "차원", "미래", "과거", "영원", "순간", "운명",
+      "칼", "방패", "총", "폭탄", "독약", "열쇠", "거울", "시계", "편지", "일기장",
+      "지도", "나침반", "반지", "왕관", "가면", "인형", "사진", "전화기", "컴퓨터", "로봇",
+      "병원", "학교", "감옥", "지하철", "공항", "편의점", "도서관", "폐가", "옥상", "엘리베이터",
+      "사막", "바다", "숲", "동굴", "화산", "절벽", "무인도", "놀이공원", "미술관", "장례식장",
+      "커피", "소주", "라면", "치킨", "케이크", "독버섯", "얼음", "불꽃", "바람", "안개",
+      "그림자", "목소리", "발자국", "눈물", "피", "심장", "영혼", "악몽", "환각", "예언",
+      "탐정", "형사", "의사", "선생님", "요리사", "마법사", "외계인", "유령", "뱀파이어", "천사",
+      "악마", "해적", "도둑", "스파이", "왕", "노예", "쌍둥이", "이방인", "목격자", "배신자"
+    ];
+
+    let SERVER_PERSONA_POOL = [
+      "주어진 단어를 어떻게든 구겨넣는 작가",
+      "개연성은 개나 줘버렸지만, 선은 지키는 작가",
+      "개그와 드립의 전문가 작가",
+      "한 문장만 쓰는데, 말은 되지만 너무 길어서 읽기가 힘들게 쓰는 작가",
+      "세계 최강 감성 호소인 작가",
+      "폭발과 멸망, 절망을 좋아하는 작가",
+      "그냥 전부 다 먹어버리고 싶은 작가",
+      "적당히 무난하게 넘기는 작가",
+      "다음 사람이 절대로 개연성 있게 쓰지 못하게 만드려는 작가",
+      "고유명사를 창조해내는 것을 좋아하는 작가",
+      "한 문장을 아주 길고 화려하게 미사여구를 붙여서 쓰려는 성격",
+      "공포 영화 작가처럼 모든 상황을 기괴하게 몰아가는 성격",
+      "철학자처럼 모든 문장에 심오한 의미를 담으려는 성격"
+    ];
+
+    let isAdminAuthenticated = false;
+
+    function updateWordPoolBadges() {
+      const lobbyBadge = document.getElementById("lobby-wordpool-badge");
+      if (lobbyBadge) {
+        lobbyBadge.textContent = `서버 공식 단어장 ${SERVER_WORD_POOL.length}종 & AI 페르소나 ${SERVER_PERSONA_POOL.length}종 탑재`;
+      }
+      const adminInfo = document.getElementById("admin-current-pool-info");
+      if (adminInfo) {
+        adminInfo.textContent = `현재 서버 적용 중: 단어 ${SERVER_WORD_POOL.length}개 / 페르소나 ${SERVER_PERSONA_POOL.length}개`;
+      }
+    }
+
+    function openAdminModal() {
+      document.getElementById("admin-modal").classList.remove("hidden");
+      updateWordPoolBadges();
+      if (isAdminAuthenticated) {
+        document.getElementById("admin-auth-box").classList.add("hidden");
+        document.getElementById("admin-upload-box").classList.remove("hidden");
+      } else {
+        document.getElementById("admin-auth-box").classList.remove("hidden");
+        document.getElementById("admin-upload-box").classList.add("hidden");
+        document.getElementById("admin-pw-input").value = "";
+        document.getElementById("admin-auth-error").classList.add("hidden");
+      }
+    }
+
+    function closeAdminModal() {
+      document.getElementById("admin-modal").classList.add("hidden");
+    }
+
+    async function verifyAdminPassword() {
+      const typed = document.getElementById("admin-pw-input").value;
+      try {
+        const res = await fetch("/api/admin/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: typed })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          isAdminAuthenticated = true;
+          document.getElementById("admin-auth-error").classList.add("hidden");
+          document.getElementById("admin-auth-box").classList.add("hidden");
+          document.getElementById("admin-upload-box").classList.remove("hidden");
+        } else {
+          document.getElementById("admin-auth-error").classList.remove("hidden");
+        }
+      } catch (err) {
+        document.getElementById("admin-auth-error").classList.remove("hidden");
+      }
+    }
+
+    function handleAdminExcelUpload(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(firstSheet);
+
+          const extractedWords = [];
+          const extractedPersonas = [];
+
+          rows.forEach(row => {
+            const w = row.word ?? row.Word ?? row.WORD ?? Object.values(row)[0];
+            if (w !== undefined && w !== null && String(w).trim() !== "") {
+              extractedWords.push(String(w).trim());
+            }
+            const p = row.persona ?? row.Persona ?? row.PERSONA;
+            if (p !== undefined && p !== null && String(p).trim() !== "") {
+              extractedPersonas.push(String(p).trim());
+            }
+          });
+
+          const uniqueWords = [...new Set(extractedWords)];
+          if (uniqueWords.length < 3) return;
+
+          SERVER_WORD_POOL = uniqueWords;
+          if (extractedPersonas.length > 0) {
+            SERVER_PERSONA_POOL = [...new Set(extractedPersonas)];
+          }
+          updateWordPoolBadges();
+
+          if (db) {
+            const configRef = doc(db, "artifacts", appId, "public", "data", "server_config", "word_pool");
+            await setDoc(configRef, {
+              words: SERVER_WORD_POOL,
+              personas: SERVER_PERSONA_POOL,
+              updatedAtMs: Date.now()
+            });
+          }
+
+          const statusEl = document.getElementById("admin-upload-status");
+          statusEl.textContent = `✅ '${file.name}'에서 ${SERVER_WORD_POOL.length}개 단어와 ${SERVER_PERSONA_POOL.length}개 페르소나를 서버에 반영했습니다!`;
+          statusEl.classList.remove("hidden");
+        } catch (err) {
+          console.error("Admin excel parse error:", err);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // =========================================================================
+    // 2. Gemini API 호출 헬퍼 (백엔드 프록시 경유) & Firebase 초기화
+    // =========================================================================
+    const appId = "relai-story-prod";
+    let db = null;
+    let auth = null;
+    let myUserId = null;
+    let onlineSubTab = "list";
+    let currentRoomId = null;
+    let currentRoomData = null;
+    let unsubRoomList = null;
+    let unsubCurrentRoom = null;
+    let pendingJoinRoom = null;
+    let lastRenderedStoryLen = 0;
+    let lastShownElimKey = "";
+    let lastTimerTurnKey = "";
+
+    async function initFirebase() {
+      try {
+        const firebaseConfig = {
+          apiKey: "AIzaSyDBg_GEt3hs1qRPgaPZrcKdgC2gyK6B3lU",
+          authDomain: "relai-story.firebaseapp.com",
+          projectId: "relai-story",
+          storageBucket: "relai-story.firebasestorage.app",
+          messagingSenderId: "70903807731",
+          appId: "1:70903807731:web:3db6d2e3d7072cbe548186",
+          measurementId: "G-EPYWE1H1MH"
+        };
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        const cred = await signInAnonymously(auth);
+        myUserId = cred.user.uid;
+
+        subscribeToServerWordPool();
+        subscribeToRoomList();
+      } catch (err) {
+        console.error("Firebase init error:", err);
+      }
+    }
+
+    function subscribeToServerWordPool() {
+      if (!db) return;
+      const configRef = doc(db, "artifacts", appId, "public", "data", "server_config", "word_pool");
+      onSnapshot(
+        configRef,
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            if (Array.isArray(data.words) && data.words.length >= 3) {
+              SERVER_WORD_POOL = data.words;
+            }
+            if (Array.isArray(data.personas) && data.personas.length > 0) {
+              SERVER_PERSONA_POOL = data.personas;
+            }
+            updateWordPoolBadges();
+          }
+        },
+        (err) => console.error("Server word pool snapshot error:", err)
+      );
+    }
+
+    async function callGeminiJSON(systemPrompt, userPrompt, responseSchema) {
+      const payload = {
+        contents: [{ parts: [{ text: userPrompt }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: responseSchema,
+          temperature: 0.9
+        }
+      };
+
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const res = await fetch("/api/gemini", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error("Empty AI response");
+          return JSON.parse(text);
+        } catch (err) {
+          if (attempt === delays.length) throw err;
+          await new Promise(r => setTimeout(r, delays[attempt]));
+        }
+      }
+    }
+
+    // =========================================================================
+    // 3. 게임 상태 관리
+    // =========================================================================
+    let gameMode = "single";
+    let turnTimeLimit = 60;
+    let turnNumber = 1;
+    let players = [];
+    let currentPlayerIdx = 0;
+    let storyEntries = [];
+    let recentWordsQueue = [];
+    let currentTargetWords = [];
+
+    let timerInterval = null;
+    let timeRemaining = 60.0;
+    let isTimerPaused = false;
+    let isSubmitting = false;
+
+    function calculateTurnScore(matchedUniqueWords) {
+      const count = matchedUniqueWords.length;
+      if (count <= 0) return 0;
+      const baseScore = count * 100;
+      const bonusScore = count === 3 ? 100 : 0;
+      return baseScore + bonusScore;
+    }
+
+    // =========================================================================
+    // 4. 로비 설정 & 모드 전환 UI
+    // =========================================================================
+    function selectMode(mode) {
+      gameMode = mode;
+      const cards = {
+        single: document.getElementById("mode-single"),
+        local: document.getElementById("mode-local"),
+        online: document.getElementById("mode-online")
+      };
+
+      Object.entries(cards).forEach(([key, el]) => {
+        if (!el) return;
+        if (key === mode) {
+          el.classList.add("border-amber-500", "bg-amber-50/50");
+          el.classList.remove("border-stone-200", "bg-white");
+        } else {
+          el.classList.remove("border-amber-500", "bg-amber-50/50");
+          el.classList.add("border-stone-200", "bg-white");
+        }
+      });
+
+      const offlinePanel = document.getElementById("offline-setup-panel");
+      const onlinePanel = document.getElementById("online-setup-panel");
+      const localPlayersSetup = document.getElementById("local-players-setup");
+      const actionBtn = document.getElementById("btn-lobby-action");
+
+      if (mode === "online") {
+        offlinePanel.classList.add("hidden");
+        onlinePanel.classList.remove("hidden");
+        toggleOnlineSubTab(onlineSubTab);
+      } else {
+        offlinePanel.classList.remove("hidden");
+        onlinePanel.classList.add("hidden");
+        actionBtn.classList.remove("hidden");
+        actionBtn.textContent = "집필 시작하기 (AI 첫 문장 생성)";
+        if (mode === "local") {
+          localPlayersSetup.classList.remove("hidden");
+          renderPlayerInputs();
+        } else {
+          localPlayersSetup.classList.add("hidden");
+        }
+      }
+    }
+
+    function toggleOnlineSubTab(sub) {
+      onlineSubTab = sub;
+      const tabList = document.getElementById("tab-room-list");
+      const tabCreate = document.getElementById("tab-room-create");
+      const subList = document.getElementById("online-sub-list");
+      const subCreate = document.getElementById("online-sub-create");
+      const actionBtn = document.getElementById("btn-lobby-action");
+
+      if (sub === "list") {
+        tabList.className = "flex-1 py-2 rounded-xl text-xs font-bold bg-stone-900 text-white transition";
+        tabCreate.className = "flex-1 py-2 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition";
+        subList.classList.remove("hidden");
+        subCreate.classList.add("hidden");
+        actionBtn.classList.add("hidden");
+      } else {
+        tabCreate.className = "flex-1 py-2 rounded-xl text-xs font-bold bg-stone-900 text-white transition";
+        tabList.className = "flex-1 py-2 rounded-xl text-xs font-bold bg-white border border-stone-300 text-stone-700 hover:bg-stone-100 transition";
+        subCreate.classList.remove("hidden");
+        subList.classList.add("hidden");
+        actionBtn.classList.remove("hidden");
+        actionBtn.textContent = "온라인 방 생성하기";
+      }
+    }
+
+    function handleLobbyMainAction() {
+      if (gameMode === "online") {
+        createOnlineRoom();
+      } else {
+        startOfflineGame();
+      }
+    }
+
+    function renderPlayerInputs() {
+      const count = parseInt(document.getElementById("player-count").value, 10);
+      const container = document.getElementById("player-names-container");
+      container.innerHTML = "";
+      for (let i = 1; i <= count; i++) {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.id = `player-name-${i}`;
+        input.value = `작가 ${i}`;
+        input.placeholder = `작가 ${i} 닉네임`;
+        input.maxLength = 12;
+        input.className = "px-3.5 py-2 rounded-xl border border-stone-300 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white";
+        container.appendChild(input);
+      }
+    }
+
+    function setTimePreset(seconds) {
+      turnTimeLimit = seconds;
+      const customInput = document.getElementById("custom-time-input");
+      if (seconds > 0) customInput.value = seconds;
+      updateTimeLimitUI();
+    }
+
+    function handleCustomTimeInput(val) {
+      const parsed = parseInt(val, 10);
+      if (!isNaN(parsed) && parsed >= 5) {
+        turnTimeLimit = Math.min(300, parsed);
+        updateTimeLimitUI(true);
+      }
+    }
+
+    function updateTimeLimitUI(isCustom = false) {
+      const badge = document.getElementById("time-limit-badge");
+      badge.textContent = turnTimeLimit === 0 ? "시간 무제한" : `${turnTimeLimit}초`;
+
+      document.querySelectorAll(".time-preset-btn").forEach(btn => {
+        const sec = parseInt(btn.dataset.sec, 10);
+        if (!isCustom && sec === turnTimeLimit) {
+          btn.className = "time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-amber-500 bg-amber-500 text-white transition";
+        } else {
+          btn.className = "time-preset-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition";
+        }
+      });
+    }
+
+    function switchScreen(screenId) {
+      ["screen-lobby", "screen-online-waiting", "screen-game", "screen-gameover"].forEach(id => {
+        document.getElementById(id).classList.add("hidden");
+      });
+      document.getElementById(screenId).classList.remove("hidden");
+
+      const quitBtn = document.getElementById("btn-quit-lobby");
+      const turnBadge = document.getElementById("header-turn-badge");
+      if (screenId === "screen-lobby") {
+        quitBtn.classList.add("hidden");
+        turnBadge.classList.add("hidden");
+      } else {
+        quitBtn.classList.remove("hidden");
+        turnBadge.classList.toggle("hidden", screenId === "screen-online-waiting");
+      }
+    }
+
+    function resetToLobby() {
+      stopTimer();
+      setOverlay(false);
+      document.getElementById("elimination-modal").classList.add("hidden");
+      if (currentRoomId) {
+        leaveOnlineRoom();
+        return;
+      }
+      switchScreen("screen-lobby");
+    }
+
+    // =========================================================================
+    // 5. 제시어 추출 (최근 10턴 중복 방지) & 점수 실시간 계산
+    // =========================================================================
+    function drawThreeWordsFromPool(recentQueue) {
+      const recentSet = new Set(recentQueue);
+      let available = SERVER_WORD_POOL.filter(w => !recentSet.has(w));
+      if (available.length < 3) {
+        available = [...SERVER_WORD_POOL];
+      }
+      const shuffled = [...available].sort(() => Math.random() - 0.5);
+      const picked = shuffled.slice(0, 3);
+      const nextQueue = [...recentQueue, ...picked];
+      while (nextQueue.length > 30) {
+        nextQueue.shift();
+      }
+      return { picked, nextQueue };
+    }
+
+    function drawThreeWords() {
+      const { picked, nextQueue } = drawThreeWordsFromPool(recentWordsQueue);
+      currentTargetWords = picked;
+      recentWordsQueue = nextQueue;
+      renderTargetWords();
+    }
+
+    function getMatchedUniqueWords(inputText) {
+      return currentTargetWords.filter(word => inputText.includes(word));
+    }
+
+    function renderTargetWords(inputText = "") {
+      const container = document.getElementById("target-words-container");
+      const previewEl = document.getElementById("live-score-preview");
+      if (!container) return;
+      container.innerHTML = "";
+
+      const matchedWords = getMatchedUniqueWords(inputText);
+      const potentialScore = calculateTurnScore(matchedWords);
+
+      if (previewEl) {
+        if (potentialScore === 400) {
+          previewEl.textContent = `(🔥 올클리어 보너스! +400점)`;
+          previewEl.className = "font-extrabold text-emerald-700";
+        } else if (potentialScore > 0) {
+          previewEl.textContent = `(예상 획득: +${potentialScore}점)`;
+          previewEl.className = "font-bold text-amber-700";
+        } else {
+          previewEl.textContent = `(예상 획득: 0점)`;
+          previewEl.className = "font-bold text-amber-700/70";
+        }
+      }
+
+      currentTargetWords.forEach(word => {
+        const isMatched = inputText.includes(word);
+        const card = document.createElement("div");
+        card.className = isMatched
+          ? "px-3 py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold text-center text-sm sm:text-base shadow-xs transition transform scale-[1.02] flex items-center justify-center gap-1.5"
+          : "px-3 py-2.5 rounded-xl bg-white border border-amber-300/80 text-stone-900 font-bold text-center text-sm sm:text-base shadow-2xs transition flex items-center justify-center";
+
+        card.innerHTML = isMatched
+          ? `<span>✓</span><span>${escapeHTML(word)}</span>`
+          : `<span>${escapeHTML(word)}</span>`;
+
+        container.appendChild(card);
+      });
+    }
+
+    // =========================================================================
+    // 6. 온라인 멀티플레이어 방 관리 (Firestore 실시간 동기화)
+    // =========================================================================
+    function getRoomsCollectionRef() {
+      return collection(db, "artifacts", appId, "public", "data", "relay_rooms");
+    }
+
+    function getRoomDocRef(roomId) {
+      return doc(db, "artifacts", appId, "public", "data", "relay_rooms", roomId);
+    }
+
+    function subscribeToRoomList() {
+      if (!db) return;
+      if (unsubRoomList) unsubRoomList();
+
+      unsubRoomList = onSnapshot(
+        getRoomsCollectionRef(),
+        (snapshot) => {
+          const rooms = [];
+          snapshot.forEach(d => rooms.push({ id: d.id, ...d.data() }));
+          rooms.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+          renderOnlineRoomList(rooms);
+        },
+        (err) => console.error("Room list snapshot error:", err)
+      );
+    }
+
+    function renderOnlineRoomList(rooms) {
+      const container = document.getElementById("online-rooms-container");
+      const badge = document.getElementById("room-count-badge");
+      if (!container) return;
+      badge.textContent = rooms.length;
+
+      if (rooms.length === 0) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-stone-400 bg-white rounded-2xl border border-stone-200">현재 열린 방이 없습니다. '새 방 만들기'로 첫 방장이 되어보세요!</div>`;
+        return;
+      }
+
+      container.innerHTML = "";
+      rooms.forEach(room => {
+        const members = room.members || [];
+        const writersCount = members.filter(m => !m.isSpectator).length;
+        const specCount = members.filter(m => m.isSpectator).length;
+        const isPlaying = room.status !== "WAITING";
+
+        const card = document.createElement("div");
+        card.className = "p-3.5 rounded-2xl bg-white border border-stone-200 hover:border-amber-400 transition flex items-center justify-between gap-3";
+        card.innerHTML = `
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              ${room.hasPassword ? '<span class="text-xs">🔒</span>' : ''}
+              <h4 class="font-extrabold text-sm text-stone-900 truncate">${escapeHTML(room.name || "무제 방")}</h4>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPlaying ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                ${isPlaying ? '집필 중' : '대기 중'}
+              </span>
+            </div>
+            <p class="text-[11px] text-stone-500 mt-0.5">
+              방장: ${escapeHTML(room.hostName || "알 수 없음")} · 작가 ${writersCount}명 · 관전 ${specCount}명 · ${room.timeLimit === 0 ? '무제한' : room.timeLimit + '초'}
+            </p>
+          </div>
+          <button class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-amber-600 text-white text-xs font-bold shrink-0 transition">
+            입장
+          </button>
+        `;
+        card.querySelector("button").onclick = () => attemptJoinOnlineRoom(room);
+        container.appendChild(card);
+      });
+    }
+
+    async function createOnlineRoom() {
+      if (!db || !myUserId) return;
+      const myName = (document.getElementById("my-nickname-input").value || "").trim() || "방장작가";
+      const roomName = (document.getElementById("create-room-name").value || "").trim() || `${myName}의 소설 공방`;
+      const password = (document.getElementById("create-room-password").value || "").trim();
+      const timeLimit = parseInt(document.getElementById("create-room-timelimit").value, 10);
+      const includeAI = document.getElementById("create-room-ai").checked;
+
+      const newRoomPayload = {
+        name: roomName,
+        password: password,
+        hasPassword: password.length > 0,
+        hostId: myUserId,
+        hostName: myName,
+        status: "WAITING",
+        timeLimit: timeLimit,
+        includeAI: includeAI,
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+        members: [
+          {
+            uid: myUserId,
+            name: myName,
+            isSpectator: false,
+            joinedAt: Date.now()
+          }
+        ],
+        gameState: null
+      };
+
+      try {
+        const docRef = await addDoc(getRoomsCollectionRef(), newRoomPayload);
+        enterOnlineRoom(docRef.id);
+      } catch (err) {
+        console.error("Create room error:", err);
+      }
+    }
+
+    function attemptJoinOnlineRoom(room) {
+      if (room.hasPassword && room.password) {
+        pendingJoinRoom = room;
+        document.getElementById("pw-modal-room-name").textContent = `'${room.name}' 방의 비밀번호를 입력하세요.`;
+        document.getElementById("pw-modal-input").value = "";
+        document.getElementById("pw-modal-error").classList.add("hidden");
+        document.getElementById("password-modal").classList.remove("hidden");
+        document.getElementById("pw-modal-input").focus();
+      } else {
+        joinOnlineRoomDirect(room.id);
+      }
+    }
+
+    function closePasswordModal() {
+      pendingJoinRoom = null;
+      document.getElementById("password-modal").classList.add("hidden");
+    }
+
+    function confirmRoomPassword() {
+      if (!pendingJoinRoom) return;
+      const typed = document.getElementById("pw-modal-input").value;
+      if (typed === pendingJoinRoom.password) {
+        const targetId = pendingJoinRoom.id;
+        closePasswordModal();
+        joinOnlineRoomDirect(targetId);
+      } else {
+        document.getElementById("pw-modal-error").classList.remove("hidden");
+      }
+    }
+
+    async function joinOnlineRoomDirect(roomId) {
+      if (!db || !myUserId) return;
+      const myName = (document.getElementById("my-nickname-input").value || "").trim() || "참가작가";
+      const roomRef = getRoomDocRef(roomId);
+
+      try {
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const members = [...(data.members || [])];
+        const existingIdx = members.findIndex(m => m.uid === myUserId);
+
+        if (existingIdx >= 0) {
+          members[existingIdx].name = myName;
+        } else {
+          members.push({
+            uid: myUserId,
+            name: myName,
+            isSpectator: data.status !== "WAITING",
+            joinedAt: Date.now()
+          });
+        }
+
+        await updateDoc(roomRef, { members });
+        enterOnlineRoom(roomId);
+      } catch (err) {
+        console.error("Join room error:", err);
+      }
+    }
+
+    function enterOnlineRoom(roomId) {
+      currentRoomId = roomId;
+      lastRenderedStoryLen = 0;
+      lastShownElimKey = "";
+      lastTimerTurnKey = "";
+
+      if (unsubCurrentRoom) unsubCurrentRoom();
+      unsubCurrentRoom = onSnapshot(
+        getRoomDocRef(roomId),
+        (snap) => {
+          if (!snap.exists()) {
+            currentRoomId = null;
+            currentRoomData = null;
+            stopTimer();
+            setOverlay(false);
+            switchScreen("screen-lobby");
+            return;
+          }
+          currentRoomData = { id: snap.id, ...snap.data() };
+          syncOnlineRoomUI(currentRoomData);
+        },
+        (err) => console.error("Current room snapshot error:", err)
+      );
+    }
+
+    async function leaveOnlineRoom() {
+      if (!currentRoomId || !db || !myUserId) return;
+      const roomIdToLeave = currentRoomId;
+      currentRoomId = null;
+      if (unsubCurrentRoom) {
+        unsubCurrentRoom();
+        unsubCurrentRoom = null;
+      }
+      stopTimer();
+      setOverlay(false);
+      document.getElementById("elimination-modal").classList.add("hidden");
+      switchScreen("screen-lobby");
+
+      try {
+        const roomRef = getRoomDocRef(roomIdToLeave);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const remainingMembers = (data.members || [])
+          .filter(m => m.uid !== myUserId)
+          .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+
+        if (remainingMembers.length === 0) {
+          await deleteDoc(roomRef);
+          return;
+        }
+
+        const updates = { members: remainingMembers };
+        if (data.hostId === myUserId) {
+          updates.hostId = remainingMembers[0].uid;
+          updates.hostName = remainingMembers[0].name;
+        }
+        await updateDoc(roomRef, updates);
+      } catch (err) {
+        console.error("Leave room error:", err);
+      }
+    }
+
+    async function toggleMySpectator() {
+      if (!currentRoomId || !currentRoomData || currentRoomData.status !== "WAITING") return;
+      const updatedMembers = (currentRoomData.members || []).map(m =>
+        m.uid === myUserId ? { ...m, isSpectator: !m.isSpectator } : m
+      );
+      await updateDoc(getRoomDocRef(currentRoomId), { members: updatedMembers });
+    }
+
+    async function toggleRoomIncludeAI() {
+      if (!currentRoomId || !currentRoomData || currentRoomData.hostId !== myUserId) return;
+      await updateDoc(getRoomDocRef(currentRoomId), { includeAI: !currentRoomData.includeAI });
+    }
+
+    // =========================================================================
+    // 7. 온라인 멀티플레이어 UI 동기화 & 턴 진행
+    // =========================================================================
+    function syncOnlineRoomUI(room) {
+      const isHost = room.hostId === myUserId;
+
+      if (room.status === "WAITING") {
+        stopTimer();
+        setOverlay(false);
+        document.getElementById("elimination-modal").classList.add("hidden");
+        switchScreen("screen-online-waiting");
+
+        document.getElementById("wait-room-title").textContent = room.name;
+        document.getElementById("wait-room-lock").classList.toggle("hidden", !room.hasPassword);
+        document.getElementById("wait-room-time").textContent = room.timeLimit === 0 ? "무제한" : `${room.timeLimit}초`;
+
+        const members = [...(room.members || [])].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+        const me = members.find(m => m.uid === myUserId);
+        const mySpec = me ? me.isSpectator : false;
+
+        const specBtn = document.getElementById("btn-toggle-spectator");
+        const specDesc = document.getElementById("spectator-status-desc");
+        if (mySpec) {
+          specBtn.textContent = "관전 ON";
+          specBtn.className = "px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-amber-600 text-white transition";
+          specDesc.textContent = "관전자로 참여합니다. (직접 글을 쓰지 않음)";
+        } else {
+          specBtn.textContent = "관전 OFF";
+          specBtn.className = "px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-stone-200 text-stone-700 transition";
+          specDesc.textContent = "현재 작가로 집필에 참여합니다.";
+        }
+
+        const aiBtn = document.getElementById("btn-toggle-room-ai");
+        aiBtn.textContent = room.includeAI ? "AI ON" : "AI OFF";
+        aiBtn.className = room.includeAI
+          ? "px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-purple-600 text-white transition"
+          : "px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-stone-200 text-stone-600 transition";
+        aiBtn.disabled = !isHost;
+
+        const writers = members.filter(m => !m.isSpectator);
+        const specs = members.filter(m => m.isSpectator);
+        document.getElementById("wait-participant-summary").textContent = `작가 ${writers.length}명 / 관전 ${specs.length}명`;
+
+        const listEl = document.getElementById("wait-members-list");
+        listEl.innerHTML = "";
+        members.forEach(m => {
+          const item = document.createElement("div");
+          item.className = "p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between";
+          const isMemberHost = m.uid === room.hostId;
+          item.innerHTML = `
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold text-stone-900">${isMemberHost ? '👑 ' : ''}${escapeHTML(m.name)}</span>
+              ${m.uid === myUserId ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">나</span>' : ''}
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${m.isSpectator ? 'bg-stone-200 text-stone-600' : 'bg-emerald-100 text-emerald-800'}">
+              ${m.isSpectator ? '관전 중' : '작가'}
+            </span>
+          `;
+          listEl.appendChild(item);
+        });
+
+        document.getElementById("wait-host-controls").classList.toggle("hidden", !isHost);
+        document.getElementById("wait-guest-notice").classList.toggle("hidden", isHost);
+        return;
+      }
+
+      const gs = room.gameState;
+      if (!gs) return;
+
+      players = gs.players || [];
+      storyEntries = gs.storyEntries || [];
+      currentTargetWords = gs.currentTargetWords || [];
+      turnNumber = gs.turnNumber || 1;
+      turnTimeLimit = room.timeLimit;
+
+      if (room.status === "GAME_OVER") {
+        stopTimer();
+        setOverlay(false);
+        document.getElementById("elimination-modal").classList.add("hidden");
+        switchScreen("screen-gameover");
+        document.getElementById("novel-title").textContent = gs.endingTitle || "무제";
+        document.getElementById("novel-summary").textContent = gs.endingSummary || "";
+        const alivePlayers = players.filter(p => p.alive);
+        const winnerText = alivePlayers.length === 1 ? `최후의 생존자: ${alivePlayers[0].name}` : "집필 종료";
+        document.getElementById("novel-meta-stats").textContent = `총 ${storyEntries.length}문장 · ${winnerText}`;
+
+        renderFinalRanking(players);
+
+        const fullContainer = document.getElementById("novel-full-text");
+        fullContainer.innerHTML = "";
+        storyEntries.forEach((entry, idx) => {
+          const p = document.createElement("p");
+          p.innerHTML = `<span class="text-xs font-sans font-bold text-stone-400 mr-1.5">[${idx + 1}. ${escapeHTML(entry.author)}]</span>${escapeHTML(entry.text)}`;
+          fullContainer.appendChild(p);
+        });
+        document.getElementById("btn-gameover-retry").classList.toggle("hidden", !isHost);
+        return;
+      }
+
+      switchScreen("screen-game");
+      document.getElementById("header-turn-badge").textContent = `Turn ${turnNumber}`;
+      document.getElementById("sentence-count").textContent = `총 ${storyEntries.length}문장`;
+      updateSurvivalUI();
+
+      if (storyEntries.length < lastRenderedStoryLen) {
+        document.getElementById("story-feed").innerHTML = "";
+        lastRenderedStoryLen = 0;
+      }
+      for (let i = lastRenderedStoryLen; i < storyEntries.length; i++) {
+        renderSingleStoryEntryToFeed(storyEntries[i], i + 1);
+      }
+      lastRenderedStoryLen = storyEntries.length;
+
+      const activePlayer = players[gs.currentPlayerIdx] || { name: "작가", uid: "" };
+      const isMyTurn = activePlayer.uid === myUserId && !activePlayer.isAI && room.status === "PLAYER_TURN";
+      const inputEl = document.getElementById("sentence-input");
+      const submitBtn = document.getElementById("btn-submit-sentence");
+
+      renderTargetWords(isMyTurn ? inputEl.value : "");
+
+      document.getElementById("turn-avatar").textContent = activePlayer.isAI ? "🤖" : "✍️";
+      document.getElementById("current-turn-name").textContent = activePlayer.isAI
+        ? "AI 작가 집필 중"
+        : (isMyTurn ? `내 차례 (${activePlayer.name})` : `${activePlayer.name} 님의 차례`);
+
+      const personaBadge = document.getElementById("current-persona-badge");
+      if (activePlayer.isAI && gs.currentAIPersona) {
+        personaBadge.textContent = gs.currentAIPersona;
+        personaBadge.classList.remove("hidden");
+      } else {
+        personaBadge.classList.add("hidden");
+      }
+
+      if (room.status === "JUDGING") {
+        stopTimer();
+        document.getElementById("timer-status-label").textContent = "검토 중 (정지)";
+        document.getElementById("timer-circle-indicator").className = "w-3 h-3 rounded-full bg-amber-500 animate-ping";
+        setOverlay(
+          true,
+          "AI 편집자가 원고를 검토 중입니다...",
+          `${activePlayer.name} 님의 문장을 심사 중입니다. 모든 참가자의 타이머가 일시 정지되었습니다.`
+        );
+      } else if (room.status === "AI_OPENING" || room.status === "AI_TURN") {
+        stopTimer();
+        setOverlay(
+          true,
+          room.status === "AI_OPENING" ? "AI 작가가 첫 문장을 구상 중입니다..." : "AI 작가가 다음 문장을 집필 중입니다...",
+          gs.currentAIPersona ? `페르소나: "${gs.currentAIPersona}"` : "잠시만 기다려주세요."
+        );
+      } else {
+        setOverlay(false);
+      }
+
+      if (room.status === "ELIMINATED" && gs.lastElimination) {
+        stopTimer();
+        const elim = gs.lastElimination;
+        if (lastShownElimKey !== elim.key) {
+          lastShownElimKey = elim.key;
+          document.getElementById("elim-player-name").textContent = `${elim.playerName} 탈락!`;
+          document.getElementById("elim-reason-text").textContent = elim.reason;
+          const subBox = document.getElementById("elim-submitted-box");
+          if (elim.submittedText) {
+            document.getElementById("elim-submitted-sentence").textContent = `"${elim.submittedText}"`;
+            subBox.classList.remove("hidden");
+          } else {
+            subBox.classList.add("hidden");
+          }
+          const nextBtn = document.getElementById("btn-elim-next");
+          nextBtn.textContent = isHost ? "방장 권한으로 다음 진행" : "방장이 다음 진행을 누를 때까지 대기 중...";
+          nextBtn.disabled = !isHost;
+          document.getElementById("elimination-modal").classList.remove("hidden");
+        }
+      } else {
+        document.getElementById("elimination-modal").classList.add("hidden");
+      }
+
+      if (room.status === "PLAYER_TURN") {
+        if (isMyTurn) {
+          inputEl.disabled = false;
+          submitBtn.disabled = false;
+          inputEl.placeholder = "제시어 1개 이상을 포함해 문장을 작성하고 Enter를 누르세요!";
+          document.getElementById("input-area-wrapper").classList.add("active-turn-ring");
+        } else {
+          inputEl.disabled = true;
+          submitBtn.disabled = true;
+          inputEl.value = "";
+          document.getElementById("char-count").textContent = "0자";
+          inputEl.placeholder = `${activePlayer.name} 님이 문장을 작성하고 있습니다...`;
+          document.getElementById("input-area-wrapper").classList.remove("active-turn-ring");
+        }
+
+        const turnKey = `${turnNumber}_${gs.currentPlayerIdx}_${gs.turnStartedAtMs}`;
+        if (lastTimerTurnKey !== turnKey) {
+          lastTimerTurnKey = turnKey;
+          startOnlineSyncedTimer(gs.turnStartedAtMs, room.timeLimit, isMyTurn);
+        }
+      } else {
+        inputEl.disabled = true;
+        submitBtn.disabled = true;
+        document.getElementById("input-area-wrapper").classList.remove("active-turn-ring");
+      }
+    }
+
+    function startOnlineSyncedTimer(turnStartedAtMs, limitSec, isMyTurn) {
+      stopTimer();
+      const timerDisplay = document.getElementById("timer-display");
+      const timerLabel = document.getElementById("timer-status-label");
+      const indicator = document.getElementById("timer-circle-indicator");
+
+      if (!limitSec || limitSec <= 0) {
+        timerDisplay.textContent = "∞";
+        timerDisplay.className = "text-2xl font-black text-emerald-700";
+        timerLabel.textContent = "시간 무제한";
+        indicator.className = "w-3 h-3 rounded-full bg-emerald-500";
+        return;
+      }
+
+      timerLabel.textContent = "남은 시간";
+      timerInterval = setInterval(() => {
+        const elapsed = (Date.now() - (turnStartedAtMs || Date.now())) / 1000;
+        const left = Math.max(0, limitSec - elapsed);
+        timerDisplay.textContent = `${left.toFixed(1)}s`;
+
+        if (left <= 10) {
+          timerDisplay.className = "text-2xl font-black tabular-nums text-red-600";
+          indicator.className = "w-3 h-3 rounded-full bg-red-500 animate-ping";
+        } else {
+          timerDisplay.className = "text-2xl font-black tabular-nums text-stone-900";
+          indicator.className = "w-3 h-3 rounded-full bg-emerald-500";
+        }
+
+        if (left <= 0) {
+          stopTimer();
+          if (isMyTurn && !isSubmitting) {
+            handleOnlineTimeout();
+          }
+        }
+      }, 100);
+    }
+
+    async function startOnlineGame() {
+      if (!currentRoomId || !currentRoomData || currentRoomData.hostId !== myUserId) return;
+      const members = [...(currentRoomData.members || [])].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+      const writers = members.filter(m => !m.isSpectator);
+
+      if (writers.length === 0) return;
+
+      const participants = writers.map(w => ({
+        uid: w.uid,
+        name: w.name,
+        isAI: false,
+        alive: true,
+        score: 0
+      }));
+
+      if (currentRoomData.includeAI) {
+        participants.push({
+          uid: "AI_WRITER",
+          name: "AI 작가",
+          isAI: true,
+          alive: true,
+          score: 0
+        });
+      }
+
+      const initialState = {
+        turnNumber: 1,
+        players: participants,
+        currentPlayerIdx: 0,
+        storyEntries: [],
+        recentWordsQueue: [],
+        currentTargetWords: [],
+        currentAIPersona: "",
+        turnStartedAtMs: Date.now(),
+        lastElimination: null,
+        endingTitle: "",
+        endingSummary: ""
+      };
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "AI_OPENING",
+        gameState: initialState
+      });
+
+      const openingSentence = await generateOpeningSentenceWithAI();
+      const { picked, nextQueue } = drawThreeWordsFromPool([]);
+
+      const nextState = {
+        ...initialState,
+        storyEntries: [
+          {
+            author: "AI 도입부 작가",
+            isAI: true,
+            persona: "프롤로그",
+            text: openingSentence,
+            usedWords: [],
+            earnedScore: 0
+          }
+        ],
+        recentWordsQueue: nextQueue,
+        currentTargetWords: picked,
+        turnStartedAtMs: Date.now()
+      };
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "PLAYER_TURN",
+        gameState: nextState
+      });
+    }
+
+    async function handleOnlineSubmit() {
+      if (!currentRoomId || !currentRoomData || isSubmitting) return;
+      const gs = currentRoomData.gameState;
+      if (!gs || currentRoomData.status !== "PLAYER_TURN") return;
+
+      const activePlayer = gs.players[gs.currentPlayerIdx];
+      if (!activePlayer || activePlayer.uid !== myUserId) return;
+
+      const inputEl = document.getElementById("sentence-input");
+      const text = inputEl.value.trim();
+      if (!text) return;
+
+      const matchedWords = getMatchedUniqueWords(text);
+      if (matchedWords.length === 0) {
+        inputEl.classList.add("border-red-500", "bg-red-50");
+        setTimeout(() => inputEl.classList.remove("border-red-500", "bg-red-50"), 700);
+        return;
+      }
+
+      isSubmitting = true;
+      stopTimer();
+      inputEl.value = "";
+      document.getElementById("char-count").textContent = "0자";
+
+      if (text.replace(/\s+/g, "").length < 7) {
+        await processOnlineElimination(gs, "문장이 완성되지 않고 단어만 툭 던졌습니다. (최소 7자 이상 필요)", text);
+        isSubmitting = false;
+        return;
+      }
+
+      await updateDoc(getRoomDocRef(currentRoomId), { status: "JUDGING" });
+
+      try {
+        const verdict = await judgeSentenceWithAI(text, matchedWords);
+        if (!verdict.pass) {
+          await processOnlineElimination(gs, verdict.reason, text);
+          isSubmitting = false;
+          return;
+        }
+      } catch (e) {
+      }
+
+      const earnedScore = calculateTurnScore(matchedWords);
+      const updatedPlayers = gs.players.map((p, idx) =>
+        idx === gs.currentPlayerIdx ? { ...p, score: (p.score || 0) + earnedScore } : p
+      );
+
+      const newEntry = {
+        author: activePlayer.name,
+        isAI: false,
+        persona: null,
+        text,
+        usedWords: matchedWords,
+        earnedScore
+      };
+      const updatedStory = [...gs.storyEntries, newEntry];
+      await advanceOnlineTurn(gs, updatedPlayers, updatedStory, null);
+      isSubmitting = false;
+    }
+
+    async function handleOnlineTimeout() {
+      if (!currentRoomId || !currentRoomData || isSubmitting) return;
+      const gs = currentRoomData.gameState;
+      if (!gs || currentRoomData.status !== "PLAYER_TURN") return;
+      const activePlayer = gs.players[gs.currentPlayerIdx];
+      if (!activePlayer || activePlayer.uid !== myUserId) return;
+
+      isSubmitting = true;
+      const typed = document.getElementById("sentence-input").value.trim();
+      await processOnlineElimination(gs, `제한시간(${currentRoomData.timeLimit}초) 내에 원고를 마감하지 못했습니다!`, typed);
+      isSubmitting = false;
+    }
+
+    async function processOnlineElimination(gs, reason, submittedText) {
+      const targetPlayer = gs.players[gs.currentPlayerIdx];
+      const updatedPlayers = gs.players.map((p, idx) =>
+        idx === gs.currentPlayerIdx ? { ...p, alive: false } : p
+      );
+
+      const elimPayload = {
+        key: `${gs.turnNumber}_${targetPlayer.uid}_${Date.now()}`,
+        playerName: targetPlayer.name,
+        reason,
+        submittedText
+      };
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "ELIMINATED",
+        gameState: {
+          ...gs,
+          players: updatedPlayers,
+          lastElimination: elimPayload
+        }
+      });
+    }
+
+    async function proceedOnlineAfterElimination() {
+      if (!currentRoomId || !currentRoomData || currentRoomData.hostId !== myUserId) return;
+      const gs = currentRoomData.gameState;
+      const aliveHumans = gs.players.filter(p => !p.isAI && p.alive);
+      const totalHumanWriters = gs.players.filter(p => !p.isAI).length;
+
+      const shouldEnd = totalHumanWriters <= 1
+        ? aliveHumans.length === 0
+        : aliveHumans.length <= 1;
+
+      if (shouldEnd) {
+        await finishOnlineGame(gs);
+        return;
+      }
+
+      await advanceOnlineTurn(gs, gs.players, gs.storyEntries, null);
+    }
+
+    async function advanceOnlineTurn(gs, updatedPlayers, updatedStory, lastElim) {
+      let nextIdx = (gs.currentPlayerIdx + 1) % updatedPlayers.length;
+      while (!updatedPlayers[nextIdx].alive) {
+        nextIdx = (nextIdx + 1) % updatedPlayers.length;
+      }
+
+      const nextTurnNum = gs.turnNumber + 1;
+      const { picked, nextQueue } = drawThreeWordsFromPool(gs.recentWordsQueue || []);
+      const nextPlayer = updatedPlayers[nextIdx];
+
+      if (nextPlayer.isAI) {
+        const persona = SERVER_PERSONA_POOL[Math.floor(Math.random() * SERVER_PERSONA_POOL.length)];
+        const aiTurnState = {
+          ...gs,
+          turnNumber: nextTurnNum,
+          players: updatedPlayers,
+          currentPlayerIdx: nextIdx,
+          storyEntries: updatedStory,
+          recentWordsQueue: nextQueue,
+          currentTargetWords: picked,
+          currentAIPersona: persona,
+          lastElimination: lastElim
+        };
+
+        await updateDoc(getRoomDocRef(currentRoomId), {
+          status: "AI_TURN",
+          gameState: aiTurnState
+        });
+
+        storyEntries = updatedStory;
+        currentTargetWords = picked;
+        const aiResult = await generateAISentence(persona);
+        const aiMatchedWords = aiResult.usedWords || [];
+        const aiEarnedScore = calculateTurnScore(aiMatchedWords);
+
+        const aiScoredPlayers = updatedPlayers.map((p, idx) =>
+          idx === nextIdx ? { ...p, score: (p.score || 0) + aiEarnedScore } : p
+        );
+
+        const aiEntry = {
+          author: `AI 작가`,
+          isAI: true,
+          persona,
+          text: aiResult.sentence,
+          usedWords: aiMatchedWords,
+          earnedScore: aiEarnedScore
+        };
+
+        await advanceOnlineTurn(
+          aiTurnState,
+          aiScoredPlayers,
+          [...updatedStory, aiEntry],
+          null
+        );
+        return;
+      }
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "PLAYER_TURN",
+        gameState: {
+          ...gs,
+          turnNumber: nextTurnNum,
+          players: updatedPlayers,
+          currentPlayerIdx: nextIdx,
+          storyEntries: updatedStory,
+          recentWordsQueue: nextQueue,
+          currentTargetWords: picked,
+          currentAIPersona: "",
+          turnStartedAtMs: Date.now(),
+          lastElimination: lastElim
+        }
+      });
+    }
+
+    async function finishOnlineGame(gs) {
+      await updateDoc(getRoomDocRef(currentRoomId), { status: "JUDGING" });
+      storyEntries = gs.storyEntries || [];
+      let title = "기묘한 릴레이 연대기";
+      let summary = "여러 작가들이 제시어를 엮어 완성한 예측불허의 릴레이 소설입니다.";
+      try {
+        const meta = await generateNovelEndingMeta();
+        title = meta.title;
+        summary = meta.summary;
+      } catch (e) {}
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "GAME_OVER",
+        gameState: {
+          ...gs,
+          endingTitle: title,
+          endingSummary: summary
+        }
+      });
+    }
+
+    // =========================================================================
+    // 8. 싱글플레이 & 로컬 멀티플레이어 로직
+    // =========================================================================
+    async function startOfflineGame() {
+      turnNumber = 1;
+      storyEntries = [];
+      recentWordsQueue = [];
+      currentPlayerIdx = 0;
+
+      const myName = (document.getElementById("my-nickname-input").value || "").trim() || "작가 1";
+
+      if (gameMode === "single") {
+        players = [{ name: myName, isAI: false, alive: true, score: 0 }];
+      } else {
+        const count = parseInt(document.getElementById("player-count").value, 10);
+        players = [];
+        for (let i = 1; i <= count; i++) {
+          const val = document.getElementById(`player-name-${i}`)?.value.trim();
+          players.push({ name: val || `작가 ${i}`, isAI: false, alive: true, score: 0 });
+        }
+      }
+
+      document.getElementById("story-feed").innerHTML = "";
+      document.getElementById("sentence-input").value = "";
+      document.getElementById("char-count").textContent = "0자";
+      switchScreen("screen-game");
+      updateSurvivalUI();
+
+      setOverlay(true, "AI 작가가 첫 문장을 구상 중입니다...", "이야기의 포문을 여는 무작위 도입부를 작성하고 있습니다.");
+      const openingSentence = await generateOpeningSentenceWithAI();
+      setOverlay(false);
+
+      appendStoryEntry({
+        author: "AI 도입부 작가",
+        isAI: true,
+        persona: "프롤로그",
+        text: openingSentence,
+        usedWords: [],
+        earnedScore: 0
+      });
+
+      beginNextTurn();
+    }
+
+    function beginNextTurn() {
+      while (!players[currentPlayerIdx].alive) {
+        currentPlayerIdx = (currentPlayerIdx + 1) % players.length;
+      }
+
+      const activePlayer = players[currentPlayerIdx];
+      document.getElementById("header-turn-badge").textContent = `Turn ${turnNumber}`;
+      document.getElementById("sentence-count").textContent = `총 ${storyEntries.length}문장`;
+
+      drawThreeWords();
+
+      document.getElementById("turn-avatar").textContent = "✍️";
+      document.getElementById("current-turn-name").textContent = `${activePlayer.name} 님의 차례`;
+      document.getElementById("current-persona-badge").classList.add("hidden");
+
+      const inputEl = document.getElementById("sentence-input");
+      const submitBtn = document.getElementById("btn-submit-sentence");
+      inputEl.disabled = false;
+      submitBtn.disabled = false;
+      inputEl.value = "";
+      document.getElementById("char-count").textContent = "0자";
+      document.getElementById("input-area-wrapper").classList.add("active-turn-ring");
+      inputEl.focus();
+
+      startTimer();
+    }
+
+    function startTimer() {
+      stopTimer();
+      isTimerPaused = false;
+
+      const timerDisplay = document.getElementById("timer-display");
+      const timerLabel = document.getElementById("timer-status-label");
+      const indicator = document.getElementById("timer-circle-indicator");
+
+      if (turnTimeLimit === 0) {
+        timerDisplay.textContent = "∞";
+        timerDisplay.className = "text-2xl font-black text-emerald-700";
+        timerLabel.textContent = "시간 무제한";
+        indicator.className = "w-3 h-3 rounded-full bg-emerald-500";
+        return;
+      }
+
+      timeRemaining = turnTimeLimit;
+      timerLabel.textContent = "남은 시간";
+      timerDisplay.textContent = `${timeRemaining.toFixed(1)}s`;
+      timerDisplay.className = "text-2xl font-black tabular-nums text-stone-900";
+      indicator.className = "w-3 h-3 rounded-full bg-emerald-500";
+
+      timerInterval = setInterval(() => {
+        if (isTimerPaused) return;
+        timeRemaining = Math.max(0, timeRemaining - 0.1);
+        timerDisplay.textContent = `${timeRemaining.toFixed(1)}s`;
+
+        if (timeRemaining <= 10) {
+          timerDisplay.className = "text-2xl font-black tabular-nums text-red-600";
+          indicator.className = "w-3 h-3 rounded-full bg-red-500 animate-ping";
+        }
+
+        if (timeRemaining <= 0) {
+          stopTimer();
+          handleTimeoutElimination();
+        }
+      }, 100);
+    }
+
+    function pauseTimer() {
+      isTimerPaused = true;
+      document.getElementById("timer-status-label").textContent = "검토 중 (정지)";
+      document.getElementById("timer-circle-indicator").className = "w-3 h-3 rounded-full bg-amber-500";
+    }
+
+    function stopTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    // =========================================================================
+    // 9. 플레이어 제출 & AI 편집자 판정
+    // =========================================================================
+    async function handlePlayerSubmit() {
+      if (gameMode === "online") {
+        await handleOnlineSubmit();
+        return;
+      }
+      if (isSubmitting) return;
+      const inputEl = document.getElementById("sentence-input");
+      const text = inputEl.value.trim();
+      if (!text) return;
+
+      const matchedWords = getMatchedUniqueWords(text);
+      if (matchedWords.length === 0) {
+        inputEl.classList.add("border-red-500", "bg-red-50");
+        setTimeout(() => inputEl.classList.remove("border-red-500", "bg-red-50"), 700);
+        document.getElementById("input-hint-text").textContent = "⚠️ 제시어 3개 중 최소 1개 이상을 포함해야 제출할 수 있습니다!";
+        document.getElementById("input-hint-text").classList.add("text-red-600", "font-bold");
+        return;
+      }
+
+      document.getElementById("input-hint-text").textContent = "최소 7자 이상 완성된 문장 · 고유 제시어당 100점 (3개 모두 사용 시 400점!)";
+      document.getElementById("input-hint-text").classList.remove("text-red-600", "font-bold");
+
+      isSubmitting = true;
+      pauseTimer();
+      inputEl.disabled = true;
+      document.getElementById("btn-submit-sentence").disabled = true;
+      document.getElementById("input-area-wrapper").classList.remove("active-turn-ring");
+
+      if (text.replace(/\s+/g, "").length < 7) {
+        stopTimer();
+        triggerElimination(
+          players[currentPlayerIdx],
+          "문장이 완성되지 않고 단어만 툭 던졌습니다. (최소 7자 이상의 온전한 문장이 필요합니다)",
+          text
+        );
+        isSubmitting = false;
+        return;
+      }
+
+      setOverlay(true, "AI 편집자가 원고를 검토 중입니다...", "개연성, 문맥 연결, 수위 기준을 확인하고 있습니다.");
+
+      try {
+        const verdict = await judgeSentenceWithAI(text, matchedWords);
+        setOverlay(false);
+
+        if (!verdict.pass) {
+          stopTimer();
+          triggerElimination(players[currentPlayerIdx], verdict.reason, text);
+          isSubmitting = false;
+          return;
+        }
+
+        stopTimer();
+        const earnedScore = calculateTurnScore(matchedWords);
+        players[currentPlayerIdx].score = (players[currentPlayerIdx].score || 0) + earnedScore;
+        updateSurvivalUI();
+
+        appendStoryEntry({
+          author: players[currentPlayerIdx].name,
+          isAI: false,
+          persona: null,
+          text: text,
+          usedWords: matchedWords,
+          earnedScore
+        });
+
+        turnNumber++;
+
+        if (gameMode === "single") {
+          await executeSinglePlayerAITurn();
+        } else {
+          currentPlayerIdx = (currentPlayerIdx + 1) % players.length;
+          beginNextTurn();
+        }
+      } catch (err) {
+        setOverlay(false);
+        stopTimer();
+        const earnedScore = calculateTurnScore(matchedWords);
+        players[currentPlayerIdx].score = (players[currentPlayerIdx].score || 0) + earnedScore;
+        updateSurvivalUI();
+
+        appendStoryEntry({
+          author: players[currentPlayerIdx].name,
+          isAI: false,
+          persona: null,
+          text: text,
+          usedWords: matchedWords,
+          earnedScore
+        });
+        turnNumber++;
+        if (gameMode === "single") {
+          await executeSinglePlayerAITurn();
+        } else {
+          currentPlayerIdx = (currentPlayerIdx + 1) % players.length;
+          beginNextTurn();
+        }
+      } finally {
+        isSubmitting = false;
+      }
+    }
+
+    async function executeSinglePlayerAITurn() {
+      drawThreeWords();
+      const persona = SERVER_PERSONA_POOL[Math.floor(Math.random() * SERVER_PERSONA_POOL.length)];
+
+      document.getElementById("header-turn-badge").textContent = `Turn ${turnNumber}`;
+      document.getElementById("sentence-count").textContent = `총 ${storyEntries.length}문장`;
+      document.getElementById("turn-avatar").textContent = "🤖";
+      document.getElementById("current-turn-name").textContent = "AI 작가 집필 중";
+      const personaBadge = document.getElementById("current-persona-badge");
+      personaBadge.textContent = persona;
+      personaBadge.classList.remove("hidden");
+
+      setOverlay(true, "AI 작가가 다음 문장을 쓰는 중...", `페르소나: "${persona}"`);
+      const aiResponse = await generateAISentence(persona);
+      setOverlay(false);
+
+      const aiMatched = aiResponse.usedWords || [];
+      const aiScore = calculateTurnScore(aiMatched);
+
+      appendStoryEntry({
+        author: "AI 작가",
+        isAI: true,
+        persona: persona,
+        text: aiResponse.sentence,
+        usedWords: aiMatched,
+        earnedScore: aiScore
+      });
+
+      turnNumber++;
+      beginNextTurn();
+    }
+
+    function handleTimeoutElimination() {
+      const typed = document.getElementById("sentence-input").value.trim();
+      triggerElimination(
+        players[currentPlayerIdx],
+        `제한시간(${turnTimeLimit}초) 내에 원고를 마감하지 못했습니다!`,
+        typed
+      );
+    }
+
+    function triggerElimination(playerObj, reason, submittedText = "") {
+      playerObj.alive = false;
+      updateSurvivalUI();
+
+      document.getElementById("elim-player-name").textContent = `${playerObj.name} 탈락!`;
+      document.getElementById("elim-reason-text").textContent = reason;
+
+      const subBox = document.getElementById("elim-submitted-box");
+      if (submittedText) {
+        document.getElementById("elim-submitted-sentence").textContent = `"${submittedText}"`;
+        subBox.classList.remove("hidden");
+      } else {
+        subBox.classList.add("hidden");
+      }
+
+      const aliveCount = players.filter(p => p.alive).length;
+      const isGameOver = (gameMode === "single") || (aliveCount <= 1);
+      const nextBtn = document.getElementById("btn-elim-next");
+      nextBtn.disabled = false;
+      nextBtn.textContent = isGameOver ? "최종 소설 결과 및 순위 확인하기" : "남은 작가들과 계속 집필하기";
+
+      document.getElementById("elimination-modal").classList.remove("hidden");
+    }
+
+    async function proceedAfterElimination() {
+      if (gameMode === "online") {
+        await proceedOnlineAfterElimination();
+        return;
+      }
+      document.getElementById("elimination-modal").classList.add("hidden");
+      const alivePlayers = players.filter(p => p.alive);
+
+      if (gameMode === "single" || alivePlayers.length <= 1) {
+        await finishGameAndShowNovel(alivePlayers[0] || null);
+      } else {
+        currentPlayerIdx = (currentPlayerIdx + 1) % players.length;
+        beginNextTurn();
+      }
+    }
+
+    function handleGameOverRetry() {
+      if (gameMode === "online") {
+        startOnlineGame();
+      } else {
+        startOfflineGame();
+      }
+    }
+
+    async function finishGameAndShowNovel(winnerPlayer) {
+      stopTimer();
+      switchScreen("screen-gameover");
+
+      const winnerText = winnerPlayer ? `최후의 생존자: ${winnerPlayer.name}` : "집필 종료";
+      document.getElementById("novel-meta-stats").textContent = `총 ${storyEntries.length}문장 · ${winnerText}`;
+      document.getElementById("novel-title").textContent = "AI 편집장이 제목을 짓고 있습니다...";
+      document.getElementById("novel-summary").textContent = "소설 전체 내용을 분석하여 줄거리를 요약하고 있습니다...";
+
+      renderFinalRanking(players);
+
+      const fullContainer = document.getElementById("novel-full-text");
+      fullContainer.innerHTML = "";
+      storyEntries.forEach((entry, idx) => {
+        const p = document.createElement("p");
+        p.innerHTML = `<span class="text-xs font-sans font-bold text-stone-400 mr-1.5">[${idx + 1}. ${escapeHTML(entry.author)}]</span>${escapeHTML(entry.text)}`;
+        fullContainer.appendChild(p);
+      });
+
+      try {
+        const endingMeta = await generateNovelEndingMeta();
+        document.getElementById("novel-title").textContent = endingMeta.title;
+        document.getElementById("novel-summary").textContent = endingMeta.summary;
+      } catch (e) {
+        document.getElementById("novel-title").textContent = "기묘한 릴레이 연대기";
+        document.getElementById("novel-summary").textContent = "여러 작가들이 제시어를 엮어 완성한 예측불허의 릴레이 소설입니다.";
+      }
+    }
+
+    // =========================================================================
+    // 10. AI 프롬프트 연동 함수들
+    // =========================================================================
+    function getContextSummaryText() {
+      if (storyEntries.length === 0) return "(아직 작성된 문장 없음)";
+      const recent = storyEntries.slice(-6);
+      const olderCount = Math.max(0, storyEntries.length - 6);
+      const header = olderCount > 0 ? `[앞선 ${olderCount}개 문장 생략됨]\n` : "";
+      return header + recent.map((e, i) => `${olderCount + i + 1}. [${e.author}] ${e.text}`).join("\n");
+    }
+
+    function getFullStoryText() {
+      return storyEntries.map((e, i) => `${i + 1}. ${e.text}`).join("\n");
+    }
+
+    async function generateOpeningSentenceWithAI() {
+      const randomSeedWord = SERVER_WORD_POOL[Math.floor(Math.random() * SERVER_WORD_POOL.length)];
+      const systemPrompt = "당신은 흥미진진한 릴레이 소설의 첫 문장을 여는 작가입니다. 독자의 호기심을 자극하는 소설의 도입부 1문장을 한국어로 자연스럽게 작성하세요. 반드시 완성된 한 문장만 출력하세요.";
+      const userPrompt = `키워드 '${randomSeedWord}'의 분위기를 살짝 녹여서 릴레이 소설의 첫 문장을 써주세요.`;
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          sentence: { type: "STRING" }
+        },
+        required: ["sentence"]
+      };
+
+      try {
+        const res = await callGeminiJSON(systemPrompt, userPrompt, schema);
+        return res.sentence;
+      } catch (e) {
+        return `비 내리는 자정의 편의점 앞, 젖은 우산을 접던 민수는 바닥에 떨어진 의문의 ${randomSeedWord} 하나를 발견했다.`;
+      }
+    }
+
+    async function judgeSentenceWithAI(newSentence, matchedWords) {
+      const prevSentence = storyEntries[storyEntries.length - 1]?.text || "";
+      const contextText = getContextSummaryText();
+
+      const systemPrompt = `당신은 릴레이 소설 게임의 냉철하지만 유머러스한 'AI 편집자'입니다.
+제출된 [새 문장]이 앞의 소설 내용과 '이야기'로서 최소한의 연결고리가 있는지 심사하세요.
+
+[탈락 조건 - 아래 10가지 중 하나라도 해당하면 반드시 pass: false]
+1. 인과관계가 아예 없는 고유명사의 나열 (예: 갑자기 히틀러, 중국경찰서 등)
+2. 단어의 의미 없는 반복 (예: "문서가 문서했다", "비가 비를 한다" 등)
+3. 현실 세계의 특정 정치인, 역사적 인물, 특정 커뮤니티 용어를 맥락 없이 소환하는 경우
+4. 문법적으로 문장이 완성되지 않고 단어만 툭 던지는 경우
+5. 원숭이가 글을 써도 이거보단 개연성 있겠다 생각되는 경우
+6. 국어 교수님이 읽다가 한 시간 정도 "이게 대체 무슨 소리지?"가 나올 것 같은 경우
+7. 바로 앞 문장 내용과 관계성을 찾기 힘든 경우
+8. 반복된 릴레이 소설 속에서 너무 오래된 소재를 맥락도 없이 뜬금없이 꺼낸 경우
+9. 그저 웃음 말고 아무런 득이 없는 맥락 파괴 행위
+10. 수위가 지나치게 높은 경우 (15세 이용가까지는 허용, 19금 선정적/극단적 잔혹 표현은 탈락)
+
+[판정 가이드]
+- 릴레이 소설 특유의 유쾌한 상상력, 반전, 개그는 바로 앞 문장과 주어/상황/인과관계가 이어져 있다면 통과(pass: true)시키세요.
+- 탈락(pass: false) 판정 시에는 어떤 기준을 어겼는지 편집자 특유의 재치 있는 독설 한 줄 평(reason)을 한국어로 작성하세요.`;
+
+      const userPrompt = `[최근 소설 흐름]
+${contextText}
+
+[바로 앞 문장]
+"${prevSentence}"
+
+[포함된 제시어]
+${matchedWords.join(", ")}
+
+[심사할 새 문장]
+"${newSentence}"`;
+
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          pass: { type: "BOOLEAN" },
+          reason: { type: "STRING" }
+        },
+        required: ["pass", "reason"]
+      };
+
+      return await callGeminiJSON(systemPrompt, userPrompt, schema);
+    }
+
+    async function generateAISentence(persona) {
+      const contextText = getContextSummaryText();
+      const systemPrompt = `당신은 릴레이 소설에 참여한 개성 강한 AI 작가입니다.
+당신의 현재 작가 페르소나: "${persona}"
+
+[필수 규칙]
+1. 제시된 3개의 단어(${currentTargetWords.join(", ")}) 중 최소 1개 이상을 반드시 문장 안에 그대로 포함시키세요.
+2. 바로 앞 문장의 내용과 이어지도록 작성하되, 당신의 페르소나 성격을 강하게 반영하세요.
+3. 15세 이용가 수위를 지키고, 1~2문장 이내의 한국어로 작성하세요.`;
+
+      const userPrompt = `[지금까지의 소설 흐름]
+${contextText}
+
+[이번 턴 제시어 3개]
+${currentTargetWords.join(", ")}
+
+위 제시어 중 1개 이상을 포함해 다음 문장을 이어 써주세요.`;
+
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          sentence: { type: "STRING" },
+          usedWords: {
+            type: "ARRAY",
+            items: { type: "STRING" }
+          }
+        },
+        required: ["sentence", "usedWords"]
+      };
+
+      try {
+        const res = await callGeminiJSON(systemPrompt, userPrompt, schema);
+        const actualUsed = currentTargetWords.filter(w => res.sentence.includes(w));
+        if (actualUsed.length === 0) {
+          const fallbackWord = currentTargetWords[0];
+          return {
+            sentence: `${res.sentence} 그 순간 어디선가 '${fallbackWord}'의 기운이 강하게 느껴졌다.`,
+            usedWords: [fallbackWord]
+          };
+        }
+        return { sentence: res.sentence, usedWords: actualUsed };
+      } catch (e) {
+        const fallbackWord = currentTargetWords[0];
+        return {
+          sentence: `그 혼란스러운 틈을 타 누군가 품속에서 '${fallbackWord}'를 꺼내 들며 상황을 묘하게 비틀었다.`,
+          usedWords: [fallbackWord]
+        };
+      }
+    }
+
+    async function generateNovelEndingMeta() {
+      const systemPrompt = "당신은 문학 편집장입니다. 완성된 릴레이 소설 전문을 읽고, 이 작품의 기상천외한 매력을 살린 멋진 소설 제목(title)과 독자의 흥미를 끄는 한 문단 분량의 줄거리 요약(summary)을 한국어로 작성하세요.";
+      const userPrompt = `[릴레이 소설 전문]\n${getFullStoryText()}`;
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING" },
+          summary: { type: "STRING" }
+        },
+        required: ["title", "summary"]
+      };
+      return await callGeminiJSON(systemPrompt, userPrompt, schema);
+    }
+
+    // =========================================================================
+    // 11. 유틸리티, 순위표 및 렌더링 보조
+    // =========================================================================
+    function renderFinalRanking(playerList) {
+      const container = document.getElementById("final-ranking-list");
+      if (!container) return;
+      container.innerHTML = "";
+
+      const sorted = [...playerList].sort((a, b) => (b.score || 0) - (a.score || 0));
+      sorted.forEach((p, idx) => {
+        const rank = idx + 1;
+        let medal = `${rank}위`;
+        let badgeStyle = "bg-stone-200 text-stone-700";
+        let rowStyle = "bg-white border-stone-200";
+
+        if (rank === 1) {
+          medal = "🥇 1위";
+          badgeStyle = "bg-amber-400 text-stone-900";
+          rowStyle = "bg-amber-50/70 border-amber-300";
+        } else if (rank === 2) {
+          medal = "🥈 2위";
+          badgeStyle = "bg-stone-300 text-stone-800";
+        } else if (rank === 3) {
+          medal = "🥉 3위";
+          badgeStyle = "bg-orange-200 text-orange-900";
+        }
+
+        const row = document.createElement("div");
+        row.className = `flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${rowStyle}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 rounded-md text-xs font-extrabold ${badgeStyle}">${medal}</span>
+            <span class="text-xs sm:text-sm font-bold text-stone-800">${escapeHTML(p.name)}</span>
+            ${p.isAI ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">AI</span>' : ''}
+            ${p.alive ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">생존</span>' : '<span class="text-[10px] font-semibold text-stone-400">탈락</span>'}
+          </div>
+          <span class="text-xs sm:text-sm font-extrabold text-stone-900">${(p.score || 0).toLocaleString()}점</span>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function appendStoryEntry(entry) {
+      storyEntries.push(entry);
+      renderSingleStoryEntryToFeed(entry, storyEntries.length);
+    }
+
+    function renderSingleStoryEntryToFeed(entry, indexNum) {
+      const feed = document.getElementById("story-feed");
+      if (!feed) return;
+
+      const wrapper = document.createElement("div");
+      wrapper.className = entry.isAI
+        ? "p-3 rounded-2xl bg-purple-50/70 border border-purple-100 space-y-1"
+        : "p-3 rounded-2xl bg-stone-50 border border-stone-200/80 space-y-1";
+
+      let highlightedText = escapeHTML(entry.text);
+      if (entry.usedWords && entry.usedWords.length > 0) {
+        entry.usedWords.forEach(word => {
+          const escapedWord = escapeHTML(word);
+          highlightedText = highlightedText.split(escapedWord).join(
+            `<mark class="bg-amber-200/90 text-stone-900 px-1 rounded font-bold">${escapedWord}</mark>`
+          );
+        });
+      }
+
+      const personaTag = entry.persona
+        ? `<span class="text-[11px] text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full font-sans font-semibold">${escapeHTML(entry.persona)}</span>`
+        : "";
+
+      const scoreTag = entry.earnedScore
+        ? `<span class="text-[11px] font-sans font-extrabold ${entry.earnedScore >= 400 ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'} px-2 py-0.5 rounded-full">+${entry.earnedScore}점</span>`
+        : "";
+
+      wrapper.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-xs font-sans font-extrabold ${entry.isAI ? 'text-purple-900' : 'text-stone-700'}">
+              #${indexNum} ${escapeHTML(entry.author)}
+            </span>
+            ${personaTag}
+          </div>
+          ${scoreTag}
+        </div>
+        <p class="text-stone-900">${highlightedText}</p>
+      `;
+
+      feed.appendChild(wrapper);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function updateSurvivalUI() {
+      const el = document.getElementById("survival-list");
+      if (!el) return;
+      el.innerHTML = players.map(p => {
+        const scoreText = `${p.score || 0}점`;
+        if (p.alive) {
+          return `<span class="text-emerald-700 font-bold">● ${escapeHTML(p.name)}(${scoreText})</span>`;
+        }
+        return `<span class="text-stone-400 line-through">✕ ${escapeHTML(p.name)}(${scoreText})</span>`;
+      }).join("  ");
+    }
+
+    function setOverlay(show, title = "", subtitle = "") {
+      const overlay = document.getElementById("status-overlay");
+      if (!overlay) return;
+      if (show) {
+        document.getElementById("overlay-title").textContent = title;
+        document.getElementById("overlay-subtitle").textContent = subtitle;
+        overlay.classList.remove("hidden");
+      } else {
+        overlay.classList.add("hidden");
+      }
+    }
+
+    function escapeHTML(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function copyContent(type) {
+      const title = document.getElementById("novel-title").textContent;
+      const summary = document.getElementById("novel-summary").textContent;
+      const fullLines = storyEntries.map((e, i) => `${i + 1}. [${e.author}] ${e.text}`).join("\n");
+
+      const textToCopy = type === "summary"
+        ? `${title}\n\n[AI 요약]\n${summary}`
+        : `${title}\n\n[AI 요약]\n${summary}\n\n[소설 전문]\n${fullLines}`;
+
+      const tempArea = document.createElement("textarea");
+      tempArea.value = textToCopy;
+      document.body.appendChild(tempArea);
+      tempArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempArea);
+
+      const toast = document.getElementById("copy-toast");
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 2200);
+    }
+
+    const sentenceInputEl = document.getElementById("sentence-input");
+    if (sentenceInputEl) {
+      sentenceInputEl.addEventListener("input", (e) => {
+        const val = e.target.value;
+        document.getElementById("char-count").textContent = `${val.length}자`;
+        renderTargetWords(val);
+      });
+
+      sentenceInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) {
+          e.preventDefault();
+          handlePlayerSubmit();
+        }
+      });
+    }
+
+    const pwModalInputEl = document.getElementById("pw-modal-input");
+    if (pwModalInputEl) {
+      pwModalInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          confirmRoomPassword();
+        }
+      });
+    }
+
+    const adminPwInputEl = document.getElementById("admin-pw-input");
+    if (adminPwInputEl) {
+      adminPwInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          verifyAdminPassword();
+        }
+      });
+    }
+
+    Object.assign(window, {
+      selectMode,
+      toggleOnlineSubTab,
+      handleLobbyMainAction,
+      renderPlayerInputs,
+      setTimePreset,
+      handleCustomTimeInput,
+      resetToLobby,
+      leaveOnlineRoom,
+      toggleMySpectator,
+      toggleRoomIncludeAI,
+      startOnlineGame,
+      closePasswordModal,
+      confirmRoomPassword,
+      handlePlayerSubmit,
+      proceedAfterElimination,
+      handleGameOverRetry,
+      copyContent,
+      openAdminModal,
+      closeAdminModal,
+      verifyAdminPassword,
+      handleAdminExcelUpload
+    });
+
+    initFirebase();
+  </script>
+</body>
+</html>
