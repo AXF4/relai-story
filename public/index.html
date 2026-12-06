@@ -686,15 +686,10 @@
 
     async function initFirebase() {
       try {
-        const firebaseConfig = {
-          apiKey: "AIzaSyDBg_GEt3hs1qRPgaPZrcKdgC2gyK6B3lU",
-          authDomain: "relai-story.firebaseapp.com",
-          projectId: "relai-story",
-          storageBucket: "relai-story.firebasestorage.app",
-          messagingSenderId: "70903807731",
-          appId: "1:70903807731:web:3db6d2e3d7072cbe548186",
-          measurementId: "G-EPYWE1H1MH"
-        };
+        const res = await fetch("/api/firebase-config");
+        if (!res.ok) throw new Error("Firebase 설정 로드 실패");
+        const firebaseConfig = await res.json();
+
         const app = initializeApp(firebaseConfig);
         auth = getAuth(app);
         db = getFirestore(app);
