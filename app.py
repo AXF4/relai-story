@@ -39,6 +39,24 @@ def index():
     return send_from_directory(app.static_folder, 'index.html')
 
 
+# 0. Firebase 설정 제공 엔드포인트 (.env에서 로드)
+@app.route('/api/firebase-config', methods=['GET'])
+def get_firebase_config():
+    api_key = os.getenv('FIREBASE_API_KEY') or os.getenv('FIREBASE_API')
+    if not api_key:
+        return jsonify({'error': '.env에 FIREBASE_API_KEY가 설정되지 않았습니다.'}), 500
+
+    return jsonify({
+        'apiKey': api_key,
+        'authDomain': os.getenv('FIREBASE_AUTH_DOMAIN', 'relai-story.firebaseapp.com'),
+        'projectId': os.getenv('FIREBASE_PROJECT_ID', 'relai-story'),
+        'storageBucket': os.getenv('FIREBASE_STORAGE_BUCKET', 'relai-story.firebasestorage.app'),
+        'messagingSenderId': os.getenv('FIREBASE_MESSAGING_SENDER_ID', '70903807731'),
+        'appId': os.getenv('FIREBASE_APP_ID', '1:70903807731:web:3db6d2e3d7072cbe548186'),
+        'measurementId': os.getenv('FIREBASE_MEASUREMENT_ID', 'G-EPYWE1H1MH')
+    })
+
+
 # 1. 어드민 비밀번호 검증 엔드포인트
 @app.route('/api/admin/verify', methods=['POST'])
 def verify_admin():
@@ -49,14 +67,13 @@ def verify_admin():
     return jsonify({'ok': False, 'error': '비밀번호가 일치하지 않습니다.'}), 401
 
 
-# 2. Groq API 프록시 엔드포인트 (기존 /api/gemini 경로 호환 유지)
+# 2. Groq API 프록시 엔드포인트
 @app.route('/api/gemini', methods=['POST'])
 def groq_proxy():
     if not GROQ_API_KEY:
         print("❌ [에러] .env 파일에서 GROQ_API_KEY를 찾지 못했습니다!")
         return jsonify({'error': '서버 .env에 GROQ_API_KEY가 설정되지 않았습니다.'}), 500
 
-    # Groq 무료 티어 지원 모델 우선순위 목록 (한도 초과/장애 시 다음 모델 자동 전환)
     models_to_try = [
         'openai/gpt-oss-120b',
         'qwen/qwen3.8-27b',
@@ -75,7 +92,6 @@ def groq_proxy():
         messages.append({'role': 'system', 'content': sys_text})
     messages.append({'role': 'user', 'content': usr_text})
 
-    # JSON Schema 변환
     json_schema_obj = convert_gemini_schema_to_openai(raw_schema) if raw_schema else None
 
     url = 'https://api.groq.com/openai/v1/chat/completions'
@@ -113,7 +129,6 @@ def groq_proxy():
                 content_text = groq_data.get('choices', [{}])[0].get('message', {}).get('content', '')
                 print(f"✅ [Groq - {model_name}] 호출 성공!")
 
-                # 프론트엔드(index.html)가 기대하는 candidates 구조로 래핑해 반환
                 return jsonify({
                     'candidates': [{
                         'content': {
