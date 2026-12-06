@@ -659,7 +659,7 @@
     }
 
     // =========================================================================
-    // 2. Gemini API 호출 헬퍼 (백엔드 프록시 경유) & Firebase 초기화
+    // 2. Gemini/Groq API 호출 헬퍼 (백엔드 프록시 경유) & Firebase 초기화
     // =========================================================================
     const appId = "relai-story-prod";
     let db = null;
@@ -674,6 +674,15 @@
     let lastRenderedStoryLen = 0;
     let lastShownElimKey = "";
     let lastTimerTurnKey = "";
+    let currentSessionId = "";
+
+    function clearStoryFeedUI() {
+      const feed = document.getElementById("story-feed");
+      if (feed) feed.innerHTML = "";
+      lastRenderedStoryLen = 0;
+      lastShownElimKey = "";
+      lastTimerTurnKey = "";
+    }
 
     async function initFirebase() {
       try {
@@ -732,7 +741,7 @@
         }
       };
 
-      const delays = [1000, 2000, 4000];
+      const delays = [500, 1500];
       for (let attempt = 0; attempt <= delays.length; attempt++) {
         try {
           const res = await fetch("/api/gemini", {
@@ -920,6 +929,7 @@
       stopTimer();
       setOverlay(false);
       document.getElementById("elimination-modal").classList.add("hidden");
+      clearStoryFeedUI();
       if (currentRoomId) {
         leaveOnlineRoom();
         return;
@@ -1024,15 +1034,30 @@
       const container = document.getElementById("online-rooms-container");
       const badge = document.getElementById("room-count-badge");
       if (!container) return;
-      badge.textContent = rooms.length;
 
-      if (rooms.length === 0) {
+      const activeRooms = [];
+      rooms.forEach(room => {
+        const members = room.members || [];
+        const writersCount = members.filter(m => !m.isSpectator).length;
+        const isPlaying = room.status !== "WAITING";
+        const isExpired = Date.now() - (room.createdAtMs || 0) > 1000 * 60 * 60 * 3;
+
+        if ((isPlaying && writersCount === 0) || isExpired) {
+          deleteDoc(getRoomDocRef(room.id)).catch(() => {});
+          return;
+        }
+        activeRooms.push(room);
+      });
+
+      badge.textContent = activeRooms.length;
+
+      if (activeRooms.length === 0) {
         container.innerHTML = `<div class="text-center py-8 text-xs text-stone-400 bg-white rounded-2xl border border-stone-200">현재 열린 방이 없습니다. '새 방 만들기'로 첫 방장이 되어보세요!</div>`;
         return;
       }
 
       container.innerHTML = "";
-      rooms.forEach(room => {
+      activeRooms.forEach(room => {
         const members = room.members || [];
         const writersCount = members.filter(m => !m.isSpectator).length;
         const specCount = members.filter(m => m.isSpectator).length;
@@ -1162,9 +1187,8 @@
 
     function enterOnlineRoom(roomId) {
       currentRoomId = roomId;
-      lastRenderedStoryLen = 0;
-      lastShownElimKey = "";
-      lastTimerTurnKey = "";
+      currentSessionId = "";
+      clearStoryFeedUI();
 
       if (unsubCurrentRoom) unsubCurrentRoom();
       unsubCurrentRoom = onSnapshot(
@@ -1175,6 +1199,7 @@
             currentRoomData = null;
             stopTimer();
             setOverlay(false);
+            clearStoryFeedUI();
             switchScreen("screen-lobby");
             return;
           }
@@ -1189,6 +1214,7 @@
       if (!currentRoomId || !db || !myUserId) return;
       const roomIdToLeave = currentRoomId;
       currentRoomId = null;
+      currentSessionId = "";
       if (unsubCurrentRoom) {
         unsubCurrentRoom();
         unsubCurrentRoom = null;
@@ -1196,6 +1222,7 @@
       stopTimer();
       setOverlay(false);
       document.getElementById("elimination-modal").classList.add("hidden");
+      clearStoryFeedUI();
       switchScreen("screen-lobby");
 
       try {
@@ -1207,7 +1234,8 @@
           .filter(m => m.uid !== myUserId)
           .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
 
-        if (remainingMembers.length === 0) {
+        const remainingWriters = remainingMembers.filter(m => !m.isSpectator);
+        if (remainingMembers.length === 0 || (data.status !== "WAITING" && remainingWriters.length === 0)) {
           await deleteDoc(roomRef);
           return;
         }
@@ -1246,6 +1274,9 @@
         stopTimer();
         setOverlay(false);
         document.getElementById("elimination-modal").classList.add("hidden");
+        clearStoryFeedUI();
+        storyEntries = [];
+        currentSessionId = "";
         switchScreen("screen-online-waiting");
 
         document.getElementById("wait-room-title").textContent = room.name;
@@ -1305,6 +1336,13 @@
       const gs = room.gameState;
       if (!gs) return;
 
+      // 새 게임 세션이 감지되면 이전 원고 피드 강제 초기화
+      const incomingSessionId = gs.sessionId || "";
+      if (incomingSessionId && incomingSessionId !== currentSessionId) {
+        currentSessionId = incomingSessionId;
+        clearStoryFeedUI();
+      }
+
       players = gs.players || [];
       storyEntries = gs.storyEntries || [];
       currentTargetWords = gs.currentTargetWords || [];
@@ -1331,7 +1369,10 @@
           p.innerHTML = `<span class="text-xs font-sans font-bold text-stone-400 mr-1.5">[${idx + 1}. ${escapeHTML(entry.author)}]</span>${escapeHTML(entry.text)}`;
           fullContainer.appendChild(p);
         });
-        document.getElementById("btn-gameover-retry").classList.toggle("hidden", !isHost);
+
+        const retryBtn = document.getElementById("btn-gameover-retry");
+        retryBtn.textContent = "👑 방장 권한으로 대기실로 돌아가기";
+        retryBtn.classList.toggle("hidden", !isHost);
         return;
       }
 
@@ -1341,8 +1382,7 @@
       updateSurvivalUI();
 
       if (storyEntries.length < lastRenderedStoryLen) {
-        document.getElementById("story-feed").innerHTML = "";
-        lastRenderedStoryLen = 0;
+        clearStoryFeedUI();
       }
       for (let i = lastRenderedStoryLen; i < storyEntries.length; i++) {
         renderSingleStoryEntryToFeed(storyEntries[i], i + 1);
@@ -1380,6 +1420,9 @@
         );
       } else if (room.status === "AI_OPENING" || room.status === "AI_TURN") {
         stopTimer();
+        if (room.status === "AI_OPENING") {
+          clearStoryFeedUI();
+        }
         setOverlay(
           true,
           room.status === "AI_OPENING" ? "AI 작가가 첫 문장을 구상 중입니다..." : "AI 작가가 다음 문장을 집필 중입니다...",
@@ -1427,7 +1470,7 @@
           document.getElementById("input-area-wrapper").classList.remove("active-turn-ring");
         }
 
-        const turnKey = `${turnNumber}_${gs.currentPlayerIdx}_${gs.turnStartedAtMs}`;
+        const turnKey = `${currentSessionId}_${turnNumber}_${gs.currentPlayerIdx}_${gs.turnStartedAtMs}`;
         if (lastTimerTurnKey !== turnKey) {
           lastTimerTurnKey = turnKey;
           startOnlineSyncedTimer(gs.turnStartedAtMs, room.timeLimit, isMyTurn);
@@ -1483,6 +1526,11 @@
 
       if (writers.length === 0) return;
 
+      clearStoryFeedUI();
+      storyEntries = [];
+      const newSessionId = `session_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      currentSessionId = newSessionId;
+
       const participants = writers.map(w => ({
         uid: w.uid,
         name: w.name,
@@ -1502,6 +1550,7 @@
       }
 
       const initialState = {
+        sessionId: newSessionId,
         turnNumber: 1,
         players: participants,
         currentPlayerIdx: 0,
@@ -1543,6 +1592,18 @@
       await updateDoc(getRoomDocRef(currentRoomId), {
         status: "PLAYER_TURN",
         gameState: nextState
+      });
+    }
+
+    async function returnOnlineRoomToWaiting() {
+      if (!currentRoomId || !currentRoomData || currentRoomData.hostId !== myUserId) return;
+      clearStoryFeedUI();
+      storyEntries = [];
+      currentSessionId = "";
+
+      await updateDoc(getRoomDocRef(currentRoomId), {
+        status: "WAITING",
+        gameState: null
       });
     }
 
@@ -1777,7 +1838,7 @@
         }
       }
 
-      document.getElementById("story-feed").innerHTML = "";
+      clearStoryFeedUI();
       document.getElementById("sentence-input").value = "";
       document.getElementById("char-count").textContent = "0자";
       switchScreen("screen-game");
@@ -2063,9 +2124,9 @@
       }
     }
 
-    function handleGameOverRetry() {
+    async function handleGameOverRetry() {
       if (gameMode === "online") {
-        startOnlineGame();
+        await returnOnlineRoomToWaiting();
       } else {
         startOfflineGame();
       }
@@ -2079,6 +2140,10 @@
       document.getElementById("novel-meta-stats").textContent = `총 ${storyEntries.length}문장 · ${winnerText}`;
       document.getElementById("novel-title").textContent = "AI 편집장이 제목을 짓고 있습니다...";
       document.getElementById("novel-summary").textContent = "소설 전체 내용을 분석하여 줄거리를 요약하고 있습니다...";
+
+      const retryBtn = document.getElementById("btn-gameover-retry");
+      retryBtn.textContent = "다시 집필하기";
+      retryBtn.classList.remove("hidden");
 
       renderFinalRanking(players);
 
@@ -2439,6 +2504,7 @@ ${currentTargetWords.join(", ")}
       toggleMySpectator,
       toggleRoomIncludeAI,
       startOnlineGame,
+      returnOnlineRoomToWaiting,
       closePasswordModal,
       confirmRoomPassword,
       handlePlayerSubmit,
