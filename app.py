@@ -1,4 +1,5 @@
 import os
+import json
 import requests
 from flask import Flask, request, jsonify, send_from_directory
 from dotenv import load_dotenv
@@ -8,8 +9,29 @@ load_dotenv()
 app = Flask(__name__, static_folder='public', static_url_path='')
 
 ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD')
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 PORT = int(os.getenv('PORT', 8080))
+
+
+def convert_gemini_schema_to_openai(schema):
+    """Gemini의 대문자 타입(OBJECT, STRING 등) 스키마를 OpenAI/Groq JSON Schema로 변환"""
+    if not isinstance(schema, dict):
+        return schema
+
+    converted = {}
+    for k, v in schema.items():
+        if k == 'type' and isinstance(v, str):
+            converted[k] = v.lower()
+        elif k == 'properties' and isinstance(v, dict):
+            converted[k] = {pk: convert_gemini_schema_to_openai(pv) for pk, pv in v.items()}
+        elif k == 'items' and isinstance(v, dict):
+            converted[k] = convert_gemini_schema_to_openai(v)
+        else:
+            converted[k] = v
+
+    if converted.get('type') == 'object':
+        converted['additionalProperties'] = False
+    return converted
 
 
 @app.route('/')
@@ -27,54 +49,87 @@ def verify_admin():
     return jsonify({'ok': False, 'error': '비밀번호가 일치하지 않습니다.'}), 401
 
 
-# 2. Gemini API 프록시 엔드포인트 (.env의 GEMINI_API_KEY 보호)
+# 2. Groq API 프록시 엔드포인트 (기존 /api/gemini 경로 호환 유지)
 @app.route('/api/gemini', methods=['POST'])
-def gemini_proxy():
-    if not GEMINI_API_KEY:
-        print("❌ [에러] .env 파일에서 GEMINI_API_KEY를 찾지 못했습니다!")
-        return jsonify({'error': '서버 .env에 GEMINI_API_KEY가 설정되지 않았습니다.'}), 500
+def groq_proxy():
+    if not GROQ_API_KEY:
+        print("❌ [에러] .env 파일에서 GROQ_API_KEY를 찾지 못했습니다!")
+        return jsonify({'error': '서버 .env에 GROQ_API_KEY가 설정되지 않았습니다.'}), 500
 
-    # 무료 티어에서 확실히 작동하는 모델 우선순위 목록
+    # Groq 무료 티어 지원 모델 우선순위 목록 (한도 초과/장애 시 다음 모델 자동 전환)
     models_to_try = [
-        'gemini-2.5-flash-lite',
-        'gemini-3.5-flash-lite',
-        'gemma-4-31b-it'
+        'openai/gpt-oss-120b',
+        'qwen/qwen3.8-27b',
+        'openai/gpt-oss-20b'
     ]
-    
+
     payload = request.get_json(silent=True) or {}
+    sys_text = payload.get('systemInstruction', {}).get('parts', [{}])[0].get('text', '')
+    usr_text = payload.get('contents', [{}])[0].get('parts', [{}])[0].get('text', '')
+    gen_config = payload.get('generationConfig', {})
+    raw_schema = gen_config.get('responseSchema')
+    temperature = gen_config.get('temperature', 0.9)
+
+    messages = []
+    if sys_text:
+        messages.append({'role': 'system', 'content': sys_text})
+    messages.append({'role': 'user', 'content': usr_text})
+
+    # JSON Schema 변환
+    json_schema_obj = convert_gemini_schema_to_openai(raw_schema) if raw_schema else None
+
+    url = 'https://api.groq.com/openai/v1/chat/completions'
+    headers = {
+        'Authorization': f'Bearer {GROQ_API_KEY}',
+        'Content-Type': 'application/json'
+    }
+
     last_error = None
 
     for model_name in models_to_try:
-        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}'
-        try:
-            # Gemma 모델은 systemInstruction/responseSchema를 지원하지 않으므로 일반 텍스트 프롬프트로 변환
-            current_payload = payload
-            if model_name.startswith('gemma'):
-                sys_text = payload.get('systemInstruction', {}).get('parts', [{}])[0].get('text', '')
-                usr_text = payload.get('contents', [{}])[0].get('parts', [{}])[0].get('text', '')
-                current_payload = {
-                    'contents': [{'parts': [{'text': f"{sys_text}\n\n{usr_text}\n\n반드시 유효한 JSON 형식으로만 응답하세요."}]}]
-                }
+        groq_payload = {
+            'model': model_name,
+            'messages': messages,
+            'temperature': temperature
+        }
 
-            res = requests.post(
-                url,
-                headers={'Content-Type': 'application/json'},
-                json=current_payload,
-                timeout=30
-            )
-            
+        if json_schema_obj:
+            groq_payload['response_format'] = {
+                'type': 'json_schema',
+                'json_schema': {
+                    'name': 'relai_story_response',
+                    'strict': True,
+                    'schema': json_schema_obj
+                }
+            }
+        else:
+            groq_payload['response_format'] = {'type': 'json_object'}
+
+        try:
+            res = requests.post(url, headers=headers, json=groq_payload, timeout=20)
+
             if res.ok:
-                print(f"✅ [{model_name}] 호출 성공!")
-                return jsonify(res.json()), 200
+                groq_data = res.json()
+                content_text = groq_data.get('choices', [{}])[0].get('message', {}).get('content', '')
+                print(f"✅ [Groq - {model_name}] 호출 성공!")
+
+                # 프론트엔드(index.html)가 기대하는 candidates 구조로 래핑해 반환
+                return jsonify({
+                    'candidates': [{
+                        'content': {
+                            'parts': [{'text': content_text}]
+                        }
+                    }]
+                }), 200
             else:
-                print(f"⚠️ [{model_name}] 실패 ({res.status_code}): {res.text}")
+                print(f"⚠️ [Groq - {model_name}] 실패 ({res.status_code}): {res.text}")
                 last_error = (res.json(), res.status_code)
         except Exception as e:
-            print(f"❌ [{model_name}] 통신 예외:", e)
+            print(f"❌ [Groq - {model_name}] 통신 예외:", e)
 
-    return jsonify(last_error[0] if last_error else {'error': '모든 모델 호출 실패'}), (last_error[1] if last_error else 500)
+    return jsonify(last_error[0] if last_error else {'error': '모든 Groq 모델 호출 실패'}), (last_error[1] if last_error else 500)
 
 
 if __name__ == '__main__':
-    print(f'✅ RelAI Story 파이썬 서버 가동 중: http://localhost:{PORT}')
+    print(f'✅ RelAI Story 파이썬 서버 (Groq 엔진) 가동 중: http://localhost:{PORT}')
     app.run(host='0.0.0.0', port=PORT)
