@@ -75,8 +75,8 @@ def groq_proxy():
         return jsonify({'error': '서버 .env에 GROQ_API_KEY가 설정되지 않았습니다.'}), 500
 
     models_to_try = [
-        'openai/gpt-oss-120b',
         'qwen/qwen3.8-27b',
+        'openai/gpt-oss-120b',
         'openai/gpt-oss-20b'
     ]
 
