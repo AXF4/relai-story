@@ -696,7 +696,7 @@
 
         const cred = await signInAnonymously(auth);
         myUserId = cred.user.uid;
-
+                                                                                                          
         subscribeToServerWordPool();
         subscribeToRoomList();
       } catch (err) {
@@ -2243,22 +2243,27 @@ ${matchedWords.join(", ")}
     }
 
     async function generateAISentence(persona) {
+      const prevSentence = storyEntries[storyEntries.length - 1]?.text || "";
       const contextText = getContextSummaryText();
       const systemPrompt = `당신은 릴레이 소설에 참여한 개성 강한 AI 작가입니다.
 당신의 현재 작가 페르소나: "${persona}"
 
-[필수 규칙]
-1. 제시된 3개의 단어(${currentTargetWords.join(", ")}) 중 최소 1개 이상을 반드시 문장 안에 그대로 포함시키세요.
-2. 바로 앞 문장의 내용과 이어지도록 작성하되, 당신의 페르소나 성격을 강하게 반영하세요.
-3. 15세 이용가 수위를 지키고, 1~2문장 이내의 한국어로 작성하세요.`;
+[절대 지켜야 할 개연성 규칙]
+1. 반드시 [바로 앞 문장]의 마지막 상황, 인물의 행동, 또는 대사에 직접 반응하여 인과관계가 이어지도록 쓰세요. 주어를 갑자기 바꾸거나 앞 내용을 무시하지 마세요.
+2. 제시어 3개(${currentTargetWords.join(", ")}) 중 최소 1개 이상을 문맥 속에 자연스럽게 녹여 쓰세요.
+3. 페르소나의 말투와 성격은 살리되, 이야기의 흐름 자체는 앞 문장과 논리적으로 연결되어야 합니다.
+4. 15세 이용가 수위를 지키고, 반드시 한국어로 1~2문장 이내만 작성하세요.`;
 
-      const userPrompt = `[지금까지의 소설 흐름]
+      const userPrompt = `[지금까지의 전체 흐름]
 ${contextText}
+
+[반드시 바로 이어받아야 할 직전 문장]
+"${prevSentence}"
 
 [이번 턴 제시어 3개]
 ${currentTargetWords.join(", ")}
 
-위 제시어 중 1개 이상을 포함해 다음 문장을 이어 써주세요.`;
+위 [직전 문장]에서 바로 이어지는 다음 문장을 작성하세요.`;
 
       const schema = {
         type: "OBJECT",
